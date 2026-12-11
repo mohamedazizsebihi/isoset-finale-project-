@@ -89,6 +89,16 @@ Pièges :
 - `terraform test` crée de vraies ressources si un provider n'est pas simulé. Avant de le lancer, vérifie que chaque fichier de test déclare un `mock_provider` pour chacun des providers du module.
 - Sous `/mnt/c`, Ansible ignore `ansible.cfg` si le dossier est accessible en écriture à tous : exporte `ANSIBLE_CONFIG` avec le chemin complet du fichier.
 
+### Tu peux les lancer (GitHub)
+
+Avec `git` et `gh`, sur le dépôt du projet uniquement :
+
+- Pousser une branche de ticket, ouvrir et mettre à jour sa Pull Request (`gh pr create`, `gh pr edit`).
+- Fusionner une Pull Request (`gh pr merge --squash --delete-branch`) quand tous les contrôles sont verts et que chaque critère d'acceptation a sa preuve.
+- Configurer la protection de `main` et les environnements GitHub (`gh api`). Indique dans la Pull Request le réglage appliqué et son retour arrière.
+
+Ne pousse jamais directement sur `main` et ne force jamais un push, sauf demande explicite de ma part. Ne modifie jamais un secret GitHub : je saisis les valeurs moi-même.
+
 ### Le formateur les lance
 
 Tu fournis la commande exacte, son effet, le résultat attendu et le retour arrière.
@@ -97,12 +107,13 @@ Tu fournis la commande exacte, son effet, le résultat attendu et le retour arri
 - `aws`, `az`, l'API Cloudflare, `ssh`, Session Manager, même en lecture.
 - `ansible` et `ansible-playbook` sur un inventaire distant ; `kubectl` sur un cluster distant.
 - `scripts/check-lab.sh`, smoke tests, nmap, ZAP, k6, Lynis, kube-bench.
-- Les réglages de GitHub (protection de `main`, environnements, secrets) et la fusion des Pull Requests.
+- La saisie des valeurs des secrets GitHub.
 
 ## 5. Les conventions
 
 - **Branche :** une par ticket, `<type>/<ID-ticket>-<sujet>`, par exemple `feat/TF-002-module-vpc`.
 - **Commits :** Conventional Commits avec l'identifiant du ticket, par exemple `feat(TF-002): ajoute le module VPC`.
+- **Auteur :** commits et Pull Requests uniquement sous mon compte Git. Aucune mention d'agent ou d'IA : ni ligne `Co-Authored-By`, ni « Generated with … » dans un commit, une Pull Request ou un commentaire.
 - **Pull Request :** une par ticket.
 - **Versions épinglées partout** (providers, images, actions GitHub, paquets, hooks), jamais `latest`.
 - **Langue :** code et identifiants en anglais ; documentation et messages de commit en français.
@@ -116,7 +127,7 @@ Tu fournis la commande exacte, son effet, le résultat attendu et le retour arri
 4. Lance les contrôles autorisés de la section 4 et corrige jusqu'à ce qu'ils passent tous.
 5. Associe à chaque critère d'acceptation sa preuve (sortie de test, rapport, capture à faire par moi). Un critère qui exige le lab, AWS ou Entra ID reste à vérifier par moi.
 6. Mets à jour la documentation (README, runbook ou ADR) et `docs/backlog-status.md`.
-7. Rédige la description de la Pull Request : ticket, changements, tests, critères, commandes à lancer, risques.
+7. Rédige la description de la Pull Request (ticket, changements, tests, critères, commandes à lancer, risques), ouvre-la et attends que la CI soit verte. Fusionne-la quand chaque critère a sa preuve ; si un critère attend une preuve de ma part, laisse-la ouverte.
 8. Passe un ticket à `terminé` seulement quand chaque critère a sa preuve. Un contrôle de sécurité qui échoue se corrige ; il ne se contourne pas.
 
 ## 7. Definition of Ready et Definition of Done
