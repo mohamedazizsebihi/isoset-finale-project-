@@ -16,7 +16,7 @@ cd "$tmp/clone"
 pre-commit install --install-hooks >/dev/null
 
 # Jeton au format d'un jeton d'accès personnel GitHub, tiré au hasard : il n'ouvre aucun accès.
-token="ghp_$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 36)"
+token="ghp_$(python3 -c 'import secrets, string; a = string.ascii_letters + string.digits; print("".join(secrets.choice(a) for _ in range(36)))')"
 printf 'github_token = "%s"\n' "$token" > settings.txt
 git add settings.txt
 
