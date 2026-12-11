@@ -1,0 +1,92 @@
+# SecureShop Platform — Revue technique du plan
+
+> Revue complète des quatre documents du projet (`discription de projet.md`, `ticket.md`, `scenario entreprise.md`, `architecture.html`).
+> Date : 10/12/2026. Toutes les corrections ci-dessous ont été appliquées dans les fichiers.
+> Sévérité : **Critique** = l'architecture ne fonctionne pas ou crée une faille · **Importante** = détail technique manquant qui bloquerait les élèves · **Mineure** = cohérence ou précision.
+
+## 1. Corrections critiques
+
+| # | Problème | Pourquoi c'est un problème | Correction | Fichiers |
+|---|---|---|---|---|
+| C1 | Le plan supposait que le tenant Entra ID gratuit suffisait pour le SSO et le SCIM par groupes vers AWS, l'essai P2 n'étant activé qu'au ticket ID-005 | Microsoft réserve l'affectation de groupes aux applications d'entreprise aux éditions P1 et P2. Sans elle, les groupes `grp-*` ne peuvent pas être affectés à l'application AWS IAM Identity Center | L'essai P2 est activé **au début du module M0**, et ID-003 à ID-006 se font pendant les 30 jours. Après l'essai : quelques licences P1, ou un repli sans affectation obligatoire avec synchronisation de tous les utilisateurs et groupes, à valider dans le tenant | ticket (E1, ID-003, ID-005), description, architecture |
+| C2 | Liste de jetons révoqués (denylist JWT) stockée dans Redis | Redis est configuré en `allkeys-lru`, sans persistance, et l'API fonctionne sans lui. Une révocation peut donc être évincée ou ignorée, et le jeton redevient valide : c'est une faille | La révocation passe par une colonne `token_version` dans `users` (PostgreSQL). Redis ne garde que le cache et des compteurs de rate limiting dont la perte est acceptable. Diagrammes de classes et ER mis à jour, ADR-21 | ticket (APP-001, APP-008), architecture |
+| C3 | Le pipeline de CI créait puis détruisait le lab avec `envs/lab`, le même état Terraform que le lab de travail des élèves | Le `terraform destroy` de fin de pipeline détruisait le lab sur lequel les élèves travaillent | Lab éphémère propre au pipeline : clé d'état `lab-ci/<run>`, préfixe de noms, CIDR `10.31.0.0/16`, un seul pipeline à la fois, destruction même en cas d'échec et nettoyage planifié. ADR-20 | ticket (CI-003), architecture |
+| C4 | Le CI déployait sur les clusters sans dire comment les atteindre | Les runners hébergés par GitHub n'ont pas d'adresse fixe et ne voient pas les subnets privés de `dev`. L'API du lab n'est ouverte qu'à l'IP d'administration | Accès à l'API du cluster par redirection de port Session Manager, avec un rôle OIDC limité. Confiance OIDC restreinte au dépôt et à l'environnement GitHub | ticket (CI-003, CI-004), architecture |
+| C5 | Le lab, sans Cloudflare, exigeait le certificat client de Cloudflare, et SEC-004 testait ce refus | Contradiction : sans Cloudflare, aucun client légitime ne possède ce certificat, donc le lab serait inaccessible | Une CA de test par binôme simule Cloudflare dans le lab. Les clients autorisés (CI, équipe rouge selon les règles d'engagement) reçoivent un certificat client | ticket (ANS-007, SEC-002, SEC-004), architecture |
+| C6 | Deux comptes AWS par binôme, sans tenir compte des quotas | Une organisation AWS accepte 10 comptes par défaut. On ne ferme qu'environ 10 % des comptes membres par période de 30 jours, et un compte créé doit exister 7 jours avant de quitter l'organisation | Augmentation de quota demandée avant la formation. Les comptes sont réutilisés d'une session à l'autre après nettoyage (aws-nuke), et non recréés | ticket (ID-001), description |
+| C7 | TF-002 prévoyait « une seule NAT pour le lab » | Contredit TF-008 et la description : pas de NAT dans le lab, une seule dans `dev` | Module réseau paramétré (`enable_nat`), point de terminaison S3 gratuit | ticket (TF-002) |
+
+## 2. Détails techniques ajoutés (importants)
+
+| # | Sujet | Ajout | Fichiers |
+|---|---|---|---|
+| I1 | Plan gratuit Cloudflare | Seul le Free Managed Ruleset est disponible (pas le jeu OWASP de Cloudflare), une seule règle de rate limiting, pas de score de bot (règle remplacée, Bot Fight Mode à activer) | ticket (TF-007), architecture |
+| I2 | Registre d'images avec deux comptes | ECR dans le compte `dev`, lu par le lab grâce à une politique de dépôt ; tags immuables (ADR-22) | ticket (TF-005), description, architecture |
+| I3 | k3s et ECR | Fournisseur d'identifiants du kubelet `ecr-credential-provider`, sans identifiant stocké | ticket (TF-006) |
+| I4 | Vol du rôle du nœud par un pod | IMDSv2 avec une limite de sauts à 1, test depuis un pod | ticket (TF-004, TF-006), architecture |
+| I5 | TLS « Full (strict) » | Certificat Cloudflare Origin CA stocké dans SSM Parameter Store et installé par Ansible ; Authenticated Origin Pulls activé | ticket (TF-007, ANS-004), description, architecture |
+| I6 | Secrets Kubernetes | Chiffrement au repos (`--secrets-encryption`), source de vérité dans SSM Parameter Store, External Secrets Operator en option | ticket (K8S-002) |
+| I7 | NetworkPolicies | Règles manquantes : api vers Redis, api vers RDS (`ipBlock`), DNS, Prometheus. Le filtrage par nom de domaine est impossible, ce qui compte pour joindre Entra ID | ticket (K8S-004) |
+| I8 | Accès privilégié vers AWS | PIM ne gère pas directement les rôles AWS : on passe par PIM for Groups, avec le délai de synchronisation SCIM | ticket (ID-005), scénario, architecture |
+| I9 | Délai de synchronisation | Cycles de provisioning d'environ 40 minutes ; « Provision on demand » pour les démonstrations | ticket (ID-003), architecture |
+| I10 | Objectifs RPO et RTO du scénario | Restauration à un instant donné sur RDS et test chronométré | ticket (TF-005) |
+| I11 | Bourrage d'identifiants (constat 1) au niveau de l'API | Message d'erreur identique pour tous les échecs, ralentissement par compte et par IP, alerte Alertmanager sur un pic de `LoginFailed` | ticket (APP-001, K8S-006), description |
+| I12 | Disponibilité de 99,5 % | Points uniques de défaillance documentés comme risques résiduels, avec la variante de production (ADR-19) | description, scénario, architecture |
+| I13 | HPA sur un seul nœud | Au moins un serveur et un agent k3s dans `dev`, répartition des pods, PodDisruptionBudget | ticket (TF-006, K8S-001) |
+| I14 | Security groups | Port 80 fermé (la redirection est faite par Cloudflare), variante pour le lab, règles de `k8s-nodes` détaillées, plages Cloudflare lues par Terraform | ticket (TF-003), architecture |
+| I15 | `/readyz` lié à la base | Une panne de la base rendait tous les pods non prêts d'un coup (panne en cascade) ; le comportement est désormais documenté et testé | ticket (APP-003) |
+
+## 3. Corrections mineures
+
+- **Rôles du personnel :** le diagramme de classes avait un rôle `ADMIN` en base, alors que les rôles du personnel viennent d'Entra ID. Il comporte maintenant une classe `StaffPrincipal` et les rôles applicatifs ; le cas d'utilisation « Administrateur boutique » devient « Personnel SecureShop (SSO Entra ID) ».
+- **Couches de défense :** la couche 2 citait des NACL jamais configurées ; elle cite désormais les SCP et Session Manager.
+- **Nouvelles menaces :** réutilisation d'un jeton après déconnexion, vol des identifiants du nœud par un pod, abus de la confiance OIDC du CI.
+- **Comparatif lab et `dev` :** nouvelles lignes « lab éphémère du CI » et « certificat client de l'edge ».
+
+## 4. Points à vérifier avant la formation
+
+| Point | Comment vérifier |
+|---|---|
+| Repli sans licence P1 (périmètre « tous les utilisateurs et groupes », affectation non obligatoire) | Tester dans le tenant pendant l'essai, puis après son expiration |
+| Quota de comptes de l'AWS Organization | Service Quotas, quelques jours avant (la demande peut prendre du temps) |
+| Limites du plan gratuit Cloudflare | Documentation Cloudflare à la date de la formation |
+| Version de midPoint (module bonus) | Site de l'éditeur ; ne pas utiliser `latest` |
+| Politiques de tests d'AWS et de Microsoft | Pages officielles, avant chaque séance de tests |
+
+## 5. Revue du plan de réalisation (`ticket.md`)
+
+| # | Problème | Correction |
+|---|---|---|
+| P1 | Aucun ordre de réalisation ni calendrier : seulement des epics et des dépendances | Section « Plan de réalisation (30 jours) » : 4 sprints d'une semaine et une clôture, deux pistes par binôme (infrastructure et application), démo de fin de sprint, chemin critique, cérémonies, Definition of Ready |
+| P2 | Charge impossible : environ 226 points, soit environ 180 heures-binôme, pour une durée annoncée de « 5 jours, 3 semaines ou 6 demi-journées » | Durée fixée à 30 jours (environ 180 points de capacité) : les 160 points P0 sont engagés, les P1 suivent un ordre de priorité explicite et ceux qui restent deviennent des pistes d'amélioration |
+| P3 | ID-001 et ID-003 sont uniques pour toute l'organisation (une seule instance IAM Identity Center, une seule connexion SCIM) mais étaient attribués à chaque binôme | Réalisés par le formateur (avant le J1 et en démonstration le J1), hors capacité des binômes. Les binômes proposent leurs groupes et leurs affectations par Pull Request dans un dépôt partagé `secureshop-identity`, appliqué par le formateur dans le rôle de l'équipe plateforme |
+| P4 | Inversions de priorité : des tickets P0 dépendaient de tickets P1 (ANS-002 → LNX-004, ANS-005 → ANS-003, TF-008 → TF-006, CI-003 → TF-005, DOC-003 → DOC-001) | LNX-004, ANS-003, TF-005, TF-006 et DOC-001 passent en P0 ; DOC-002 en P1 |
+| P5 | Dépendances manquantes : K8S-001 sans cluster, ANS-004 sans cible, CI-003 sans ECR, secrets ni ingress, CI-004 sans RDS ni Cloudflare, SEC-002 sans règles d'engagement (SEC-001), TF-001 sans accès aux comptes | Dépendances ajoutées ; contrôle automatique sans cycle ni dépendance planifiée après le ticket qui l'utilise |
+| P6 | Modèle de menaces (SEC-001) placé en fin de projet | Version initiale au sprint 1 (sécurité dès la conception), mise à jour avec les constats de l'audit |
+| P7 | Ticket de 8 points ANS-002 trop gros | Découpé en ANS-002 (utilisateurs, sudo, SSH : 5) et ANS-008 (pare-feu, sysctl, mises à jour, services : 3). SEC-002 reste à 8, mais timeboxé à une journée |
+| P8 | Tickets manquants | LAB-004 (clôture : destruction, nettoyage, révocation des accès et des secrets) et DOC-003 (comité de pilotage, exigé par le scénario) |
+| P9 | Détails manquants | Migrations Alembic et `Job` Kubernetes de migration, installation de k3s par cloud-init avec version épinglée, journaux vers CloudWatch Logs, cible `whoami` pour Nginx au module M3, sauvegarde vers S3, suppression des instances manuelles du module M1 |
+| P10 | Tableau de vue d'ensemble | Recalculé : colonne « Dont binômes » (222 points) et total hors bonus (230 points) |
+
+## 6. Revue de cohérence avant le démarrage des tickets
+
+| # | Problème | Correction | Fichiers |
+|---|---|---|---|
+| R1 | Code d'identité placé à deux endroits : dans `secureshop` (description) et dans `secureshop-identity` (tickets) | Dépôt partagé `secureshop-identity` partout, midPoint compris | description, ticket (MID-001, MID-002) |
+| R2 | `main` exigeait une CI verte dès LAB-001, alors que le pipeline arrive avec CI-001 | Workflow minimal `repo-checks` (pre-commit) dans LAB-001, complété par CI-001 | ticket (LAB-001, CI-001) |
+| R3 | LAB-003 planifié avant l'identité dont il dépend | Dépendance à ID-004 ajoutée ; ordre ID-002, ID-004, LAB-003, LAB-002 | ticket (sprint 1, LAB-003) |
+| R4 | Dépôts ECR détruits avec `dev` en fin de séance : le lab perdait ses images | Racine `envs/registry` avec un état séparé et permanent, détruite seulement à la clôture | ticket (TF-001, TF-005, LAB-004), description, architecture (ADR-22) |
+| R5 | `sg-edge` sans sortie 443 : ni mises à jour, ni Session Manager, ni CloudWatch Logs | Sortie 443 ajoutée | ticket (TF-003), architecture |
+| R6 | CI-003 et SEC-002 (P0) utilisaient des éléments de tickets P1 (ANS-007, APP-008) | Tests du WAF et du cache, et certificat de la CA de test, seulement si ces P1 sont réalisés ; priorités et charges inchangées | ticket (CI-003, SEC-002) |
+| R7 | Port 80 de l'edge du lab fermé ou ouvert selon les documents | `dev` : 80 fermé, redirection par Cloudflare ; lab : 80 et 443 ouverts à l'IP d'administration, redirection par Nginx | ticket (TF-003), architecture |
+| R8 | Administration de `dev` possible seulement par PIM (ID-005, P1), alors que des P0 y déploient | Groupe `grp-aws-dev-admin` sans membre permanent, dès ID-002 et ID-004 : ajout par le formateur le temps d'une séance, puis PIM avec ID-005 | ticket (ID-002, ID-004, ID-005), scénario, architecture |
+| R9 | Chemin critique sous-estimé (58 points) | Chaîne recalculée, qui passe par Terraform : 70 points hors tickets du formateur, avec la dépendance ajoutée en R3 | ticket (chemin critique) |
+| R10 | `/auth/logout` et la modification d'un produit absents des endpoints | `POST /auth/logout` et `PUT /products/{id}` ajoutés | description, ticket (APP-002), architecture |
+
+## Sources
+
+- [Affectation d'utilisateurs et de groupes aux applications : P1 ou P2 requis (Microsoft Learn)](https://learn.microsoft.com/lt-lt/Entra/identity/users/groups-saasapps)
+- [Durée des cycles de provisioning et Provision on demand (Microsoft Learn)](https://learn.microsoft.com/entra/identity/app-provisioning/application-provisioning-when-will-provisioning-finish-specific-user)
+- [Quotas d'AWS Organizations (AWS)](https://docs.aws.amazon.com/en_us/organizations/latest/userguide/orgs_reference_limits.html)
+- [Fonctions du WAF de Cloudflare selon le plan (Cloudflare)](https://developers.cloudflare.com/support/firewall/tools)
+- [Fournisseur d'identifiants ECR pour le kubelet (Kubernetes SIG AWS)](https://cloud-provider-aws.sigs.k8s.io/credential_provider)

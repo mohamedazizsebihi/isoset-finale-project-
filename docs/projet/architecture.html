@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureShop Platform — Architecture, design système et UML</title>
+<meta name="claude:search" content="Page de documentation du projet SecureShop Platform : architecture AWS avec Cloudflare (CDN, WAF), Nginx, Kubernetes, Redis et PostgreSQL, design système, modèle de menaces et diagrammes UML (cas d'utilisation, classes, séquences, états). Sommaire latéral, thème clair ou sombre automatique, diagrammes Mermaid. Proche d'un dossier d'architecture technique.">
+<style>
+  :root{
+    --bg:#ffffff; --fg:#1c2330; --muted:#5b6678; --card:#f5f7fa; --line:#dde3ea;
+    --accent:#2563eb; --accent-soft:#e8effd; --ok:#15803d; --warn:#b45309;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f141b; --fg:#e6ebf2; --muted:#9aa6b8; --card:#171e28; --line:#2a3441;
+      --accent:#60a5fa; --accent-soft:#16233a; --ok:#4ade80; --warn:#fbbf24;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  .layout{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
+  nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;
+    padding:24px 18px;border-right:1px solid var(--line);background:var(--card)}
+  nav h1{font-size:1.05rem;margin:0 0 4px}
+  nav p{margin:0 0 18px;color:var(--muted);font-size:.85rem}
+  nav a{display:block;padding:5px 10px;margin:1px 0;border-radius:6px;
+    color:var(--fg);text-decoration:none;font-size:.9rem}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  nav .grp{margin:16px 0 4px;padding-left:10px;font-size:.72rem;text-transform:uppercase;
+    letter-spacing:.06em;color:var(--muted)}
+  main{padding:40px clamp(18px,4vw,56px);max-width:1180px}
+  header.hero{margin-bottom:36px;padding-bottom:24px;border-bottom:1px solid var(--line)}
+  header.hero h1{font-size:2rem;margin:0 0 8px}
+  header.hero p{margin:0;color:var(--muted);max-width:70ch}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .badge{font-size:.78rem;padding:3px 10px;border-radius:999px;
+    background:var(--accent-soft);color:var(--accent);border:1px solid var(--line)}
+  section{margin:48px 0;scroll-margin-top:16px}
+  h2{font-size:1.5rem;margin:0 0 6px;padding-top:6px}
+  h3{font-size:1.1rem;margin:28px 0 8px}
+  p.lead{color:var(--muted);margin:0 0 16px;max-width:75ch}
+  .diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px;margin:14px 0 6px;overflow:auto;text-align:center}
+  .diagram pre.mermaid{margin:0;background:transparent;text-align:center;
+    font-family:inherit;white-space:pre}
+  .caption{font-size:.85rem;color:var(--muted);margin:0 0 18px;text-align:center}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.92rem}
+  th,td{padding:8px 12px;border:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:var(--card);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.88em;
+    background:var(--card);padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
+  .note{border-left:4px solid var(--accent);background:var(--accent-soft);
+    padding:10px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+  .note.warn{border-color:var(--warn)}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:14px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h4{margin:0 0 6px;font-size:1rem}
+  .card ul{margin:0;padding-left:18px;color:var(--muted);font-size:.9rem}
+  #mermaid-error{display:none;margin:0 0 24px}
+  footer{margin:60px 0 20px;color:var(--muted);font-size:.85rem;
+    border-top:1px solid var(--line);padding-top:16px}
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+  }
+  @media print{
+    nav{display:none}.layout{display:block}
+    .diagram{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav aria-label="Sommaire">
+  <h1>SecureShop Platform</h1>
+  <p>Architecture, design système, UML</p>
+  <div class="grp">Contexte</div>
+  <a href="#scenario">Scénario d'entreprise</a>
+  <div class="grp">Architecture</div>
+  <a href="#vue-ensemble">Vue d'ensemble</a>
+  <a href="#reseau">Réseau et sécurité</a>
+  <a href="#cloudflare">Cloudflare, CDN et WAF</a>
+  <a href="#environnements">Environnements</a>
+  <a href="#identite">Identité et accès</a>
+  <a href="#midpoint">Gouvernance (midPoint)</a>
+  <div class="grp">Design système</div>
+  <a href="#composants">Composants</a>
+  <a href="#redis">Cache Redis</a>
+  <a href="#decisions">Décisions (ADR)</a>
+  <a href="#menaces">Modèle de menaces</a>
+  <a href="#tests">Stratégie de tests</a>
+  <a href="#observabilite">Observabilité</a>
+  <div class="grp">Diagrammes UML</div>
+  <a href="#uml-usecase">Cas d'utilisation</a>
+  <a href="#uml-classes">Classes</a>
+  <a href="#uml-er">Modèle de données</a>
+  <a href="#uml-seq-order">Séquence : connexion et commande</a>
+  <a href="#uml-seq-cache">Séquence : catalogue et cache</a>
+  <a href="#uml-seq-cicd">Séquence : CI/CD</a>
+  <a href="#uml-state">États d'une commande</a>
+  <a href="#uml-k8s">Composants Kubernetes</a>
+  <a href="#uml-activity">Activité : pipeline</a>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>SecureShop Platform</h1>
+  <p>Plateforme e-commerce en microservices, déployée sur AWS et Kubernetes, protégée par Cloudflare (CDN, WAF)
+     et accélérée par un cache Redis, avec durcissement Linux, automatisation Ansible, infrastructure Terraform,
+     sécurité intégrée à chaque étape et identités centralisées (Microsoft Entra ID fédéré à AWS). Document de référence du projet fil rouge, dans le cadre du scénario d'entreprise SecureShop SAS (architecture, design système, UML).</p>
+  <div class="badges">
+    <span class="badge">AWS</span><span class="badge">Terraform</span>
+    <span class="badge">Ansible</span><span class="badge">Linux</span>
+    <span class="badge">Nginx</span><span class="badge">Python</span>
+    <span class="badge">Go</span><span class="badge">Kubernetes</span>
+    <span class="badge">Cloudflare</span><span class="badge">WAF</span>
+    <span class="badge">CDN</span><span class="badge">Redis</span>
+    <span class="badge">DevSecOps</span><span class="badge">Entra ID</span><span class="badge">SSO</span>
+  </div>
+</header>
+
+<div id="mermaid-error" class="note warn" role="alert">
+  Les diagrammes n'ont pas pu être rendus (bibliothèque Mermaid inaccessible, probablement faute de connexion Internet).
+  Le texte source de chaque diagramme reste lisible dans la page ; ouvrez-la avec une connexion pour voir les schémas.
+</div>
+
+<section id="scenario">
+  <h2>1. Scénario d'entreprise : SecureShop SAS, Projet Phoenix</h2>
+  <p class="lead">SecureShop SAS est une place de marché française d'accessoires high-tech (90 personnes, 40 000 clients actifs, environ 15 000 commandes par mois).
+    Entreprise, personnes et chiffres sont fictifs. Sa plateforme est un monolithe sur deux serveurs dédiés, administré à la main. Après un incident, un audit interne
+    a mené la direction à lancer le <strong>Projet Phoenix</strong> : reconstruire la plateforme sur AWS, de façon automatisée et sécurisée, avant le prochain Black Friday.
+    Les élèves forment la <strong>squad Phoenix</strong>, mandatée par la direction des systèmes d'information.</p>
+
+  <table>
+    <thead><tr><th>#</th><th>Constat de l'audit</th><th>Exigence qui en découle</th><th>Où dans ce document</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Bourrage d'identifiants sur <code>/login</code> : 312 comptes clients compromis</td><td>CDN et WAF, rate limiting, alerte sur les échecs de connexion</td><td>Cloudflare, Nginx, observabilité</td></tr>
+      <tr><td>2</td><td>Trois heures d'indisponibilité au dernier Black Friday</td><td>Cache Redis, Kubernetes et autoscaling, tests de charge</td><td>Redis, composants, tests</td></tr>
+      <tr><td>3</td><td>Accès d'un ancien salarié actifs cinq mois après son départ, mots de passe d'administration partagés</td><td>Identité centralisée, MFA, aucun compte partagé, revues d'accès</td><td>Identité et accès</td></tr>
+      <tr><td>4</td><td>L'assureur cyber exige des preuves : MFA, journaux d'audit, revues d'accès</td><td>Traçabilité, accès privilégiés temporaires, rapports d'audit</td><td>Identité, modèle de menaces</td></tr>
+    </tbody>
+  </table>
+
+  <div class="diagram">
+<pre class="mermaid">
+flowchart TB
+  dsi["DSI<br/>Claire Moreau<br/>sponsor"]
+  squad["Squad Phoenix<br/>les élèves"]
+  rssi["RSSI<br/>Karim Benali"]
+  dpo["DPO<br/>Nadia Lefèvre"]
+  plat["Plateforme<br/>Hugo Martin"]
+  dev["Développement<br/>Sophie Durand"]
+  sre["Exploitation SRE<br/>Thomas Petit"]
+  sec["SecOps, Blue Team<br/>Léa Garcia"]
+  sup["Support client<br/>Julien Roux"]
+  subgraph EXT["Invités externes, accès limité et expirant"]
+    aud["Cabinet CyberAudit<br/>audit en lecture seule"]
+    mkt["Agence Pixel<br/>catalogue"]
+  end
+  dsi -->|mandate| squad
+  dsi --> rssi
+  dsi --> dpo
+  dsi --> plat
+  dsi --> dev
+  dsi --> sre
+  dsi --> sup
+  rssi --> sec
+  rssi -.->|revues d'accès| aud
+  dev -.-> mkt
+</pre>
+  </div>
+  <p class="caption">Figure 1 — Organisation de SecureShop SAS et rôle de la squad Phoenix.</p>
+
+  <div class="cols">
+    <div class="card"><h4>Le formateur joue</h4>
+      <ul><li>La DSI et le comité de changement (approbation des promotions vers <code>dev</code>)</li><li>Le RSSI (signe les règles d'engagement)</li><li>La DPO (questions sur les données personnelles)</li></ul></div>
+    <div class="card"><h4>Les élèves jouent</h4>
+      <ul><li>La squad Phoenix : plateforme, exploitation, développement, sécurité</li><li>Pour la finale, un binôme joue le cabinet d'audit externe face au lab d'un autre binôme</li></ul></div>
+    <div class="card"><h4>Objectifs mesurables</h4>
+      <ul><li>100 % des accès humains par SSO avec MFA</li><li>Disponibilité visée : 99,5 % par mois</li><li>RPO 15 minutes, RTO 2 heures (test de restauration)</li><li>Aucune vulnérabilité critique à la mise en production</li></ul></div>
+  </div>
+  <div class="note">Le détail du scénario (personnages, calendrier, RACI, indicateurs, comité de pilotage) est dans <code>scenario entreprise.md</code>.</div>
+</section>
+
+<!-- =============================== ARCHITECTURE =============================== -->
+<section id="vue-ensemble">
+  <h2>2. Architecture globale</h2>
+  <p class="lead">Un utilisateur atteint l'application via Cloudflare (DNS, CDN, WAF), puis un reverse proxy Nginx durci (edge).
+    Le trafic traverse l'ingress du cluster Kubernetes, jusqu'à l'API Python et au collecteur Go. Un conteneur Redis
+    sert de cache. La base PostgreSQL reste dans un subnet privé sans route vers Internet.</p>
+
+  <div class="diagram">
+<pre class="mermaid">
+flowchart TB
+  user(["Utilisateur"])
+  subgraph CF["Cloudflare - DNS, CDN, WAF, DDoS"]
+    cfwaf["WAF et rate limiting"]
+    cfcdn["CDN et cache edge"]
+  end
+  subgraph AWS["AWS - architecture cible, environnement dev"]
+    subgraph VPC["VPC 10.20.0.0/16"]
+      subgraph PUB["Subnets publics 10.20.0.0/24 et 10.20.1.0/24"]
+        edge["EC2 edge-nginx<br/>Nginx TLS, rate limit<br/>durci par Ansible<br/>accepte seulement Cloudflare"]
+        bastion["EC2 bastion<br/>SSH par clé uniquement"]
+        nat["NAT"]
+      end
+      subgraph APP["Subnets privés app 10.20.10.0/24 et 10.20.11.0/24"]
+        subgraph K8S["Cluster Kubernetes - k3s, un serveur et au moins un agent, ou EKS"]
+          ing["Traefik"]
+          api["api-python<br/>FastAPI"]
+          col["collector-go"]
+          redis[("Redis<br/>conteneur de cache")]
+          prom["Prometheus, Alertmanager<br/>et Grafana"]
+        end
+      end
+      subgraph DATA["Subnets privés data 10.20.20.0/24 et 10.20.21.0/24"]
+        rds[("RDS PostgreSQL")]
+      end
+    end
+    s3[("S3<br/>tfstate et logs")]
+    ecr["ECR du compte dev<br/>état séparé et permanent<br/>lu aussi par le lab"]
+    iam["IAM<br/>moindre privilège"]
+    cw["CloudWatch Logs"]
+  end
+  user -->|HTTPS| cfwaf
+  cfwaf --> cfcdn
+  cfcdn -->|HTTPS, Origin Pull authentifié| edge
+  edge -->|HTTP interne| ing
+  ing --> api
+  api -->|événements HTTP| col
+  api -->|TCP 5432| rds
+  api -->|cache-aside, TCP 6379| redis
+  prom -.->|scrape metrics| api
+  prom -.->|scrape metrics| col
+  bastion -.->|SSH 22| edge
+  bastion -.->|kubectl, ou Session Manager| K8S
+  K8S -.->|pull images, ecr-credential-provider| ecr
+  APP -.->|sortie Internet| nat
+  edge -.->|logs| cw
+</pre>
+  </div>
+  <p class="caption">Figure 2 — Architecture AWS et flux principaux (trait plein : trafic applicatif ; pointillé : administration, supervision, dépendances).</p>
+
+  <div class="cols">
+    <div class="card"><h4>Terraform</h4>
+      <ul><li>VPC, subnets, routes, NAT</li><li>Security groups, IAM</li><li>EC2, RDS, ECR, cluster</li><li>Cloudflare : DNS, WAF, règles de cache</li><li>Backend S3 avec verrouillage, un état par environnement : <code>lab</code>, <code>dev</code>, <code>registry</code> (permanent) et <code>lab-ci/&lt;run&gt;</code></li></ul></div>
+    <div class="card"><h4>Ansible</h4>
+      <ul><li>Durcissement Linux (SSH, pare-feu, sysctl)</li><li>Nginx, fail2ban, auditd</li><li>Rôles idempotents testés (Molecule)</li></ul></div>
+    <div class="card"><h4>Kubernetes</h4>
+      <ul><li>Deployments, Services, Ingress</li><li>NetworkPolicies, RBAC, PSA</li><li>HPA, Prometheus, Grafana</li><li>Redis en conteneur (cache)</li></ul></div>
+    <div class="card"><h4>Cloudflare</h4>
+      <ul><li>DNS proxifié, CDN, cache edge</li><li>WAF et rate limiting</li><li>Origine verrouillée sur ses IP</li></ul></div>
+  </div>
+<div class="note warn"><strong>Limites assumées :</strong> un seul edge, une seule NAT et un seul serveur k3s sont des points uniques de défaillance, acceptables pour la formation mais incompatibles avec l'objectif de 99,5 % de disponibilité du scénario.
+  Variante de production : edge dans un groupe Auto Scaling sur deux zones (ou ALB), une NAT par zone, trois serveurs k3s ou EKS, RDS Multi-AZ (voir ADR-19).</div>
+</section>
+
+<section id="reseau">
+  <h2>3. Réseau et défense en profondeur</h2>
+  <p class="lead">Chaque couche réduit la surface d'attaque ; la compromission d'une couche ne donne pas accès aux suivantes.</p>
+
+  <div class="diagram">
+<pre class="mermaid">
+flowchart TB
+  A["Couche 1 - Cloudflare<br/>DDoS, WAF, rate limiting, bots, TLS public, CDN"]
+  B["Couche 2 - Périmètre AWS<br/>SG limités aux IP Cloudflare, SCP, SSH via bastion ou Session Manager"]
+  C["Couche 3 - Hôte Linux<br/>SSH durci, nftables, fail2ban, auditd, mises à jour"]
+  D["Couche 4 - Edge Nginx<br/>TLS 1.2+, headers, rate limiting, Origin Pull authentifié"]
+  E["Couche 5 - Cluster<br/>RBAC, Pod Security, NetworkPolicy, Kyverno"]
+  F["Couche 6 - Application<br/>JWT, validation Pydantic, hachage argon2, contrôle d'accès"]
+  G["Couche 7 - Données et cache<br/>RDS chiffré en subnet privé, Redis authentifié et isolé, secrets, sauvegardes"]
+  A --> B --> C --> D --> E --> F --> G
+</pre>
+  </div>
+  <p class="caption">Figure 3 — Couches de défense en profondeur.</p>
+
+  <h3>Plan d'adressage</h3>
+  <table>
+    <thead><tr><th>Réseau</th><th>CIDR</th><th>Contenu</th><th>Route Internet</th></tr></thead>
+    <tbody>
+      <tr><td>VPC</td><td><code>10.20.0.0/16</code></td><td>Espace global du projet</td><td>—</td></tr>
+      <tr><td>Publics A / B</td><td><code>10.20.0.0/24</code>, <code>10.20.1.0/24</code></td><td>edge-nginx, bastion, NAT</td><td>Oui (Internet Gateway)</td></tr>
+      <tr><td>Privés « app » A / B</td><td><code>10.20.10.0/24</code>, <code>10.20.11.0/24</code></td><td>Nœuds Kubernetes</td><td>Sortie seulement (NAT)</td></tr>
+      <tr><td>Privés « data » A / B</td><td><code>10.20.20.0/24</code>, <code>10.20.21.0/24</code></td><td>RDS PostgreSQL</td><td>Aucune</td></tr>
+    </tbody>
+  </table>
+
+  <p class="lead">L'environnement <code>lab</code> reprend la même structure avec le CIDR <code>10.30.0.0/16</code> ; il n'est jamais relié à <code>dev</code> (pas de peering).
+    Dans le lab, les ports 80 et 443 de l'edge ne sont ouverts qu'à l'IP d'administration, et le cluster k3s vit dans un subnet public protégé par des groupes de sécurité restrictifs.</p>
+
+  <h3>Règles des security groups</h3>
+  <table>
+    <thead><tr><th>Groupe</th><th>Entrée autorisée</th><th>Sortie</th></tr></thead>
+    <tbody>
+      <tr><td><code>sg-bastion</code></td><td>TCP 22 depuis les IP d'administration uniquement</td><td>TCP 22 vers <code>sg-edge</code> et <code>sg-k8s</code>, TCP 6443 vers <code>sg-k8s</code> (API du cluster), 443 pour les mises à jour et Session Manager</td></tr>
+      <tr><td><code>sg-edge</code></td><td><code>dev</code> : TCP 443 depuis les plages IP Cloudflare uniquement, port 80 fermé car la redirection est faite par Cloudflare ; <code>lab</code> : TCP 80 et 443 depuis l'IP d'administration, la redirection étant faite par Nginx ; TCP 22 depuis <code>sg-bastion</code></td><td>Port de l'ingress vers <code>sg-k8s</code> ; TCP 443 pour les mises à jour, Session Manager, SSM Parameter Store et CloudWatch Logs</td></tr>
+      <tr><td><code>sg-k8s</code></td><td>Port de l'ingress depuis <code>sg-edge</code> ; TCP 22 et 6443 depuis <code>sg-bastion</code> ; trafic interne du cluster</td><td>5432 vers <code>sg-rds</code> (<code>dev</code>) ; 443 vers ECR, SSM et Internet, par la NAT dans <code>dev</code> et directement dans le lab (couches d'images par le point de terminaison S3)</td></tr>
+      <tr><td><code>sg-rds</code></td><td>TCP 5432 depuis <code>sg-k8s</code> uniquement ; <code>dev</code> seulement, le lab utilisant PostgreSQL en conteneur</td><td>Aucune nécessaire</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="cloudflare">
+  <h2>4. Cloudflare : CDN, WAF et protection de l'origine</h2>
+  <p class="lead">Cloudflare est placé devant l'infrastructure : le DNS du domaine pointe vers Cloudflare (enregistrements « proxifiés »),
+    qui absorbe le trafic, filtre les attaques web et sert une partie des réponses depuis son cache. L'origine (Nginx sur EC2)
+    n'accepte plus que le trafic venant de Cloudflare.</p>
+
+  <div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  client(["Client"])
+  subgraph CF["Cloudflare"]
+    dns["DNS proxifié"] --> ddos["Protection DDoS"] --> waf["WAF : Free Managed Ruleset et règles personnalisées"] --> rl["Rate limiting"] --> cache{"Réponse en cache ?"}
+  end
+  client --> dns
+  cache -->|oui| hit(["Réponse servie par le CDN"])
+  cache -->|non| origin["Nginx edge sur EC2<br/>SG limité aux IP Cloudflare<br/>Authenticated Origin Pulls"]
+  origin --> back["Traefik puis api-python"]
+</pre>
+  </div>
+  <p class="caption">Figure 4 — Chemin d'une requête à travers Cloudflare.</p>
+
+  <h3>Fonctions utilisées</h3>
+  <table>
+    <thead><tr><th>Fonction</th><th>Rôle dans le projet</th><th>Configuration (Terraform, provider Cloudflare)</th></tr></thead>
+    <tbody>
+      <tr><td>DNS proxifié</td><td>Point d'entrée unique, masque l'adresse IP de l'origine</td><td>Enregistrements A ou CNAME avec proxy activé</td></tr>
+      <tr><td>TLS</td><td>HTTPS public, mode « Full (strict) » vers l'origine, redirection HTTP vers HTTPS (« Always Use HTTPS »), TLS 1.2 minimum</td><td>Paramètres de zone, certificat Cloudflare Origin CA installé sur l'edge (stocké dans SSM Parameter Store)</td></tr>
+      <tr><td>WAF</td><td>Plan gratuit : Free Managed Ruleset (sous-ensemble des règles managées de Cloudflare), plus règles personnalisées ; le jeu de règles OWASP de Cloudflare exige un plan payant</td><td>Rulesets de zone</td></tr>
+      <tr><td>Rate limiting</td><td>Limite les tentatives de connexion et les abus</td><td>Une seule règle sur le plan gratuit, réservée à <code>POST /auth/login</code></td></tr>
+      <tr><td>CDN et cache</td><td>Sert les contenus publics depuis le edge, réduit la charge sur l'origine</td><td>Cache rules</td></tr>
+      <tr><td>DDoS et bots</td><td>Absorbe les attaques volumétriques et filtre les bots</td><td>Inclus, réglages selon le plan</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Règles de cache</h3>
+  <table>
+    <thead><tr><th>Chemin</th><th>Politique</th><th>Durée au edge</th><th>Raison</th></tr></thead>
+    <tbody>
+      <tr><td>Fichiers statiques du frontend</td><td>Mise en cache, respect des en-têtes de l'origine</td><td>1 jour</td><td>Contenu public et versionné</td></tr>
+      <tr><td><code>GET /products</code></td><td>Mise en cache, clé incluant la query string</td><td>60 secondes</td><td>Catalogue public, tolère un léger retard</td></tr>
+      <tr><td><code>/auth/*</code>, <code>/orders*</code>, toute requête avec <code>Authorization</code></td><td>Contournement du cache (bypass)</td><td>—</td><td>Données privées : ne jamais les mettre en cache</td></tr>
+      <tr><td><code>/metrics</code>, <code>/healthz</code>, <code>/readyz</code></td><td>Bloqués par le WAF</td><td>—</td><td>Endpoints internes, non publics</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Règles WAF personnalisées et de rate limiting</h3>
+  <table>
+    <thead><tr><th>Règle</th><th>Condition</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td>Chemins internes</td><td>Chemin commençant par <code>/metrics</code>, <code>/healthz</code> ou <code>/readyz</code></td><td>Bloquer</td></tr>
+      <tr><td>Anti brute force</td><td><code>POST /auth/login</code> au-delà d'un seuil par minute et par IP</td><td>Bloquer temporairement ou défier ; c'est la règle de rate limiting (la seule du plan gratuit), pas une règle personnalisée</td></tr>
+      <tr><td>Méthodes inattendues</td><td>Méthode HTTP hors GET, POST, PUT, DELETE, OPTIONS</td><td>Bloquer</td></tr>
+      <tr><td>Création de comptes en masse</td><td><code>POST /auth/register</code> depuis un pays ou un ASN inattendu</td><td>Défi managé (le score de bot exige un plan payant ; sur le plan gratuit, activer le Bot Fight Mode)</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Verrouillage de l'origine</h3>
+  <div class="cols">
+    <div class="card"><h4>Réseau</h4>
+      <ul><li><code>sg-edge</code> : port 443 uniquement depuis les plages IP publiées par Cloudflare</li><li>Liste lue par Terraform (source de données des plages IP Cloudflare) et remise à jour à chaque <code>plan</code></li><li>Aucun enregistrement DNS non proxifié vers l'origine</li></ul></div>
+    <div class="card"><h4>Authentification</h4>
+      <ul><li>Authenticated Origin Pulls : Nginx exige le certificat client de Cloudflare (<code>ssl_verify_client on</code>)</li><li>Une requête directe vers l'IP de l'origine est refusée</li><li>Dans le lab, sans Cloudflare, une CA de test du binôme remplace le certificat de Cloudflare</li></ul></div>
+    <div class="card"><h4>IP réelle du client</h4>
+      <ul><li>Nginx restaure l'IP avec <code>set_real_ip_from</code> et <code>real_ip_header CF-Connecting-IP</code></li><li>Le rate limiting et les logs voient la vraie IP du visiteur</li></ul></div>
+  </div>
+
+  <div class="note warn"><strong>Tests du WAF et du cache :</strong> aucune attaque ne passe par Cloudflare ni ne cible l'environnement <code>dev</code>.
+    Les règles de détection se testent dans le <code>lab</code> (AWS, sans Cloudflare) avec Nginx + ModSecurity (ou Coraza) + OWASP CRS, et un <code>proxy_cache</code> Nginx qui simule le CDN.
+    La configuration Cloudflare elle-même se valide par <code>terraform validate</code>, <code>terraform plan</code> et revue de code.</div>
+  <div class="note">Les fonctionnalités exactes (règles managées, rate limiting, nombre de règles) dépendent du plan Cloudflare : à vérifier dans la documentation à la date de la formation.
+    Plan gratuit : DNS, CDN, TLS, Free Managed Ruleset, quelques règles personnalisées, une règle de rate limiting, Bot Fight Mode, Authenticated Origin Pulls. Pas de jeu de règles OWASP ni de score de bot : c'est pourquoi le lab utilise OWASP CRS sur Nginx. Un domaine géré dans Cloudflare est nécessaire (fourni par le formateur ou personnel).</div>
+</section>
+
+<section id="environnements">
+  <h2>5. Environnements : lab (sandbox AWS) et dev</h2>
+  <p class="lead">Tout s'exécute sur AWS : aucune VM, aucun cluster ni émulateur n'est installé sur le poste, qui ne contient que les outils
+    (Git, AWS CLI, Terraform, Ansible, kubectl, client SSH). Le même code Terraform, Ansible et Kubernetes est déployé dans deux environnements :
+    <code>lab</code>, une sandbox isolée et jetable qui accueille tous les tests, et <code>dev</code>, le déploiement de référence.</p>
+
+  <div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  repo["Dépôt Git<br/>terraform, ansible, apps, k8s"]
+  tests["Tests de charge, scans,<br/>attaques, Red/Blue"]
+  subgraph LAB["lab - sandbox AWS isolée et jetable - VPC 10.30.0.0/16"]
+    labbast["EC2 bastion"]
+    labedge["EC2 edge<br/>Nginx + ModSecurity ou Coraza<br/>OWASP CRS et proxy_cache"]
+    labk8s["k3s sur EC2<br/>api, collector, Redis, PostgreSQL"]
+  end
+  subgraph CILAB["lab éphémère du CI - VPC 10.31.0.0/16 - état lab-ci par run"]
+    cik8s["k3s sur EC2<br/>créé puis détruit par le pipeline"]
+  end
+  subgraph DEV["dev - déploiement de référence - VPC 10.20.0.0/16"]
+    cf["Cloudflare<br/>DNS, CDN, WAF"]
+    devedge["EC2 edge et bastion"]
+    devk8s["k3s ou EKS<br/>api, collector, Redis"]
+    rds["RDS PostgreSQL"]
+  end
+  ecr["ECR du compte dev<br/>état registry permanent"]
+  repo -->|terraform envs/lab| LAB
+  repo -->|pipeline CI| CILAB
+  repo -->|terraform envs/dev| DEV
+  repo -->|terraform envs/registry| ecr
+  ecr -.->|politique de dépôt| labk8s
+  ecr -.-> cik8s
+  ecr -.-> devk8s
+  tests -->|uniquement| LAB
+  labbast -.->|SSH| labedge
+  labedge --> labk8s
+  cf --> devedge --> devk8s --> rds
+</pre>
+  </div>
+  <p class="caption">Figure 5 — Environnements AWS isolés les uns des autres (lab de travail, lab éphémère du CI, dev) ; seules les images ECR sont partagées.</p>
+
+  <table>
+    <thead><tr><th></th><th><code>lab</code> (sandbox)</th><th><code>dev</code></th></tr></thead>
+    <tbody>
+      <tr><td>Rôle</td><td>Tests de charge, scans, attaques, finale Red/Blue</td><td>Déploiement de référence, validation fonctionnelle</td></tr>
+      <tr><td>Réseau</td><td>VPC <code>10.30.0.0/16</code>, aucun peering ni route vers <code>dev</code></td><td>VPC <code>10.20.0.0/16</code></td></tr>
+      <tr><td>Edge</td><td>EC2 Nginx avec ModSecurity ou Coraza (OWASP CRS) et <code>proxy_cache</code> pour reproduire le WAF et le CDN</td><td>EC2 Nginx derrière Cloudflare</td></tr>
+      <tr><td>Cloudflare</td><td>Non : accès direct à l'edge depuis l'IP d'administration</td><td>Oui : DNS proxifié, CDN, WAF</td></tr>
+      <tr><td>Cluster</td><td>k3s sur EC2</td><td>k3s sur EC2 (un serveur et au moins un agent) ou EKS</td></tr>
+      <tr><td>Base de données</td><td>PostgreSQL en conteneur</td><td>RDS PostgreSQL</td></tr>
+      <tr><td>Redis</td><td>Conteneur dans le cluster</td><td>Conteneur dans le cluster</td></tr>
+      <tr><td>Cycle de vie</td><td>Créé à la demande, arrêt automatique le soir, détruit après usage</td><td>Détruit en fin de séance, sauf les dépôts ECR (état Terraform séparé)</td></tr>
+      <tr><td>Tests autorisés</td><td>Tous, dans la limite de la politique AWS</td><td>Non intrusifs : plan, apply, smoke tests</td></tr>
+      <tr><td>Lab éphémère du CI</td><td>VPC <code>10.31.0.0/16</code>, état Terraform séparé (<code>lab-ci/&lt;run&gt;</code>), créé puis détruit par chaque pipeline (un seul à la fois, destruction même en cas d'échec, nettoyage planifié) ; le lab de travail n'est jamais touché</td><td>—</td></tr>
+      <tr><td>Certificat client de l'edge</td><td>CA de test du binôme (simule Cloudflare)</td><td>Certificat Cloudflare Authenticated Origin Pulls</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note warn"><strong>Règle du lab :</strong> les tests de charge, scans de vulnérabilités et attaques ciblent uniquement l'environnement <code>lab</code>,
+    jamais <code>dev</code>, ni le domaine protégé par Cloudflare, ni une cible tierce. Le WAF et le CDN de Cloudflare sont reproduits dans le lab par Nginx
+    (ModSecurity ou Coraza avec OWASP CRS, et <code>proxy_cache</code>). Les contrôles qui ne créent aucun serveur (lint, tests unitaires, scans statiques,
+    Molecule avec conteneurs Docker, <code>terraform validate</code> et <code>terraform test</code> avec providers simulés) tournent dans le CI.</div>
+
+  <div class="note warn"><strong>Politique de tests d'AWS :</strong> les tests de sécurité des ressources de son propre compte sont permis sans accord préalable pour une liste
+    de services (dont EC2), mais le déni de service (réel ou simulé), la saturation de ports ou de protocoles et la saturation de requêtes (y compris sur une connexion
+    ou une API) sont interdits. Les tests de brute force et de charge sont donc bornés : quelques tentatives pour vérifier fail2ban ou le rate limiting, une charge réaliste.
+    La politique est à vérifier avant chaque session.</div>
+
+  <h3>Maîtrise des coûts</h3>
+  <div class="cols">
+    <div class="card"><h4>Comptes et suivi</h4>
+      <ul><li>Comptes <code>lab</code> et <code>dev</code> par binôme, dans l'AWS Organization du formateur</li><li>Tags <code>owner</code>, <code>project</code>, <code>env</code></li><li>AWS Budgets : alertes à 50 % et 80 %</li><li>Comptes réutilisés d'une session à l'autre après nettoyage (quota de 10 comptes par défaut, fermetures limitées)</li></ul></div>
+    <div class="card"><h4>Cycle de vie</h4>
+      <ul><li>Arrêt automatique le soir (EventBridge Scheduler)</li><li><code>terraform destroy</code> du lab après chaque séance</li><li>Estimation avec le calculateur de prix AWS</li></ul></div>
+    <div class="card"><h4>Choix économiques</h4>
+      <ul><li>t3.micro (bastion), t3.small (edge), t3.medium (k3s)</li><li>k3s plutôt qu'EKS</li><li>Pas de NAT Gateway dans le lab, une seule NAT (ou une NAT instance) dans <code>dev</code></li><li>IPv4 publiques facturées : seulement pour les instances qui en ont besoin</li></ul></div>
+  </div>
+</section>
+
+<section id="identite">
+  <h2>6. Identité et accès : Entra ID et AWS</h2>
+  <p class="lead">Une seule identité par personne, dans un annuaire central (Microsoft Entra ID). AWS exécute l'application, mais ne détient aucun compte humain :
+    les personnes se connectent par SSO avec MFA, et les droits sont accordés à des groupes, jamais à des personnes. Azure ne sert qu'à l'identité ;
+    aucune charge applicative n'y tourne.</p>
+
+  <div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  subgraph AZ["Microsoft Entra ID - tenant"]
+    users["Utilisateurs et invités"]
+    groups["Groupes plats<br/>grp-platform<br/>grp-dev<br/>grp-sre"]
+    ca["MFA, accès conditionnel, PIM"]
+    app["Inscription d'application<br/>rôles support, catalog-manager, admin"]
+  end
+  subgraph ORG["AWS Organizations"]
+    idc["IAM Identity Center<br/>permission sets"]
+    seco["OU Security<br/>audit-logs et CloudTrail"]
+    labo["OU Lab<br/>compte lab par binôme"]
+    devo["OU Dev<br/>compte dev par binôme"]
+  end
+  k8s["API Kubernetes<br/>RBAC par groupes"]
+  api["api-python<br/>endpoints d'administration"]
+  users --- groups
+  ca -.->|politiques| users
+  groups -->|SAML, connexion| idc
+  groups -->|SCIM, synchronisation| idc
+  idc -->|affectations| labo
+  idc -->|affectations| devo
+  idc -->|lecture| seco
+  groups -->|OIDC| k8s
+  app -->|jetons| api
+</pre>
+  </div>
+  <p class="caption">Figure 6 — Fédération de l'identité : Entra ID vers AWS, Kubernetes et l'application.</p>
+
+  <h3>Matrice des droits</h3>
+  <table>
+    <thead><tr><th>Groupe Entra ID</th><th>Permission set AWS</th><th>Comptes</th><th>Remarque</th></tr></thead>
+    <tbody>
+      <tr><td><code>grp-platform</code></td><td>PlatformAdmin</td><td><code>lab</code>, <code>dev</code></td><td>Sur <code>dev</code> par élévation, avec le groupe <code>grp-aws-dev-admin</code> sans membre permanent : ajout par le formateur le temps d'une séance (ID-004), puis PIM for Groups (ID-005, pendant l'essai P2), visible dans AWS après synchronisation SCIM</td></tr>
+      <tr><td><code>grp-sre</code></td><td>Operator</td><td><code>lab</code>, <code>dev</code></td><td>Pas de droits IAM ni de modification de l'organisation</td></tr>
+      <tr><td><code>grp-dev</code></td><td>Developer</td><td><code>lab</code> (écriture), <code>dev</code> (lecture)</td><td>Les images arrivent en production par le pipeline</td></tr>
+      <tr><td><code>grp-secops</code>, <code>grp-rssi</code></td><td>SecurityAudit</td><td>Tous</td><td>Lecture des journaux CloudTrail ; le RSSI gère aussi les revues d'accès</td></tr>
+      <tr><td><code>grp-dsi</code></td><td>BillingView</td><td>Compte de gestion</td><td></td></tr>
+      <tr><td><code>grp-ext-audit</code></td><td>SecurityAudit</td><td>Un seul compte <code>lab</code></td><td>Invité, accès expirant après 14 jours</td></tr>
+    </tbody>
+  </table>
+  <p><code>grp-support</code>, <code>grp-ext-marketing</code> et <code>grp-dpo</code> n'ont aucun accès AWS ; les deux premiers portent les rôles applicatifs <code>support</code> et <code>catalog-manager</code>.</p>
+  <p>Dans la formation, les groupes donnant accès à AWS sont déclinés par binôme (<code>grp-dev-b01</code>, etc.). Règles transverses : aucun utilisateur IAM local, aucune clé d'accès
+    longue durée, deux comptes d'urgence surveillés, et des SCP qui interdisent les régions non autorisées et l'arrêt de CloudTrail.</p>
+
+  <div class="diagram">
+<pre class="mermaid">
+sequenceDiagram
+  autonumber
+  actor DSI as DSI
+  actor Plat as Responsable plateforme
+  participant ENT as Entra ID
+  participant IDC as AWS IAM Identity Center
+  participant AWS as Compte AWS
+  actor U as Utilisateur
+  Note over DSI,AWS: Arrivée
+  DSI->>Plat: demande de création du compte
+  Plat->>ENT: création de l'utilisateur et ajout au groupe
+  ENT->>IDC: SCIM, création de l'utilisateur et du groupe
+  U->>ENT: connexion avec MFA
+  ENT-->>IDC: assertion SAML
+  IDC-->>U: portail d'accès AWS
+  U->>AWS: session avec le permission set du groupe
+  Note over DSI,AWS: Départ
+  DSI->>Plat: demande de désactivation
+  Plat->>ENT: désactivation du compte et révocation des sessions
+  ENT->>IDC: SCIM, désactivation de l'utilisateur
+  IDC-->>AWS: accès supprimé
+  Note over U,AWS: les sessions déjà ouvertes durent jusqu'à leur expiration
+</pre>
+  </div>
+  <p class="caption">Figure 7 — Cycle de vie d'une identité : arrivée et départ.</p>
+
+  <h3>Ce que permet l'essai gratuit</h3>
+  <div class="cols">
+    <div class="card"><h4>Tenant Entra ID gratuit</h4>
+      <ul><li>Permanent, sans abonnement Azure</li><li>Utilisateurs, groupes, SSO vers AWS, inscriptions d'application (OIDC)</li><li>L'affectation de <strong>groupes</strong> à l'application AWS n'y est pas possible (P1 ou P2 requis)</li></ul></div>
+    <div class="card"><h4>Essai Entra ID P2 (30 jours)</h4>
+      <ul><li>Affectation de groupes aux applications</li><li>Accès conditionnel, groupes dynamiques</li><li>PIM for Groups : accès d'administration temporaire</li><li>Identity Protection</li><li>À activer au début du module M0, non renouvelable</li></ul></div>
+    <div class="card"><h4>Abonnement Azure gratuit</h4>
+      <ul><li>200 $ de crédit à utiliser en 30 jours</li><li>Services gratuits 12 mois (VM, registre de conteneurs)</li><li>Non nécessaire pour l'identité</li></ul></div>
+  </div>
+
+  <div class="note warn"><strong>Pièges à connaître :</strong> une fois SCIM actif, on ne modifie plus les utilisateurs dans IAM Identity Center ; le jeton SCIM expire et la synchronisation s'arrête alors ;
+    les groupes imbriqués ne sont pas synchronisés (d'où des groupes plats) ; une session AWS déjà ouverte survit à la désactivation du compte jusqu'à son expiration ;
+    le provisioning fonctionne par cycles (en général 40 minutes ; « Provision on demand » pour un test) ; pour Kubernetes, les groupes arrivent sous forme d'identifiants d'objet et le jeton ne les liste plus au-delà de 200 groupes.</div>
+</section>
+
+<section id="midpoint">
+  <h2>7. Gouvernance des identités avec midPoint (module bonus)</h2>
+  <p class="lead">midPoint est une plateforme open source de gouvernance des identités (IGA). Dans ce module optionnel, elle se place au-dessus d'Entra ID :
+    un fichier RH fictif est la source de vérité, midPoint applique les règles de cycle de vie et de rôles, puis crée, modifie ou désactive les comptes dans Entra ID.
+    Le SSO et le SCIM vers AWS IAM Identity Center ne changent pas.</p>
+
+  <div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  hr["Fichier RH fictif<br/>CSV, source de vérité"]
+  subgraph MP["midPoint - instance partagée, compte platform"]
+    org["Organisation et rôles<br/>un rôle par groupe grp"]
+    pol["Règles de cycle de vie<br/>arrivée, mobilité, départ"]
+    sim["Simulation avant application"]
+    cert["Campagnes de revue d'accès"]
+  end
+  conn["Connecteur Microsoft Graph<br/>application avec certificat"]
+  ent["Entra ID<br/>utilisateurs et groupes"]
+  idc["AWS IAM Identity Center"]
+  rssi["RSSI<br/>certifie les accès"]
+  hr -->|import| org
+  org --> pol
+  pol --> sim
+  sim -->|application| conn
+  conn -->|création, mise à jour, désactivation| ent
+  ent -->|SAML et SCIM| idc
+  rssi -.-> cert
+  cert -.->|retrait d'accès| pol
+</pre>
+  </div>
+  <p class="caption">Figure 8 — midPoint au-dessus d'Entra ID : du fichier RH jusqu'aux comptes AWS.</p>
+
+  <h3>Qui gère quoi</h3>
+  <table>
+    <thead><tr><th>Élément</th><th>Géré par</th><th>Remarque</th></tr></thead>
+    <tbody>
+      <tr><td>Utilisateurs et appartenances aux groupes</td><td>midPoint (si le module est suivi), sinon Terraform</td><td>Un seul écrivain par objet, pour éviter les conflits entre outils</td></tr>
+      <tr><td>Structure : groupes, applications, politiques d'accès conditionnel</td><td>Terraform et portail Entra ID</td><td>Versionnés dans le dépôt</td></tr>
+      <tr><td>Permission sets et affectations AWS</td><td>Terraform</td><td>Les groupes arrivent d'Entra ID par SCIM</td></tr>
+      <tr><td>Revues d'accès</td><td>midPoint (campagnes de certification)</td><td>Pendant l'essai P2, Entra ID peut aussi en proposer</td></tr>
+      <tr><td>Instance midPoint</td><td>Terraform et Ansible, compte <code>platform</code></td><td>Docker Compose, PostgreSQL natif, aucun port public</td></tr>
+    </tbody>
+  </table>
+
+  <div class="cols">
+    <div class="card"><h4>Ce que le module apporte</h4>
+      <ul><li>Cycle de vie piloté par le fichier RH</li><li>Revues d'accès sans licence payante</li><li>Simulation avant application d'une règle</li></ul></div>
+    <div class="card"><h4>Format de la formation</h4>
+      <ul><li>Démonstration du formateur, hors des 30 jours du programme</li><li>Tickets MID-001 à MID-006, en points bonus</li><li>Un module optionnel, hors parcours principal</li></ul></div>
+    <div class="card"><h4>Limites</h4>
+      <ul><li>Courbe d'apprentissage élevée</li><li>Une charge de plus à héberger (Java et PostgreSQL)</li><li>Pas de connecteur direct vers AWS IAM Identity Center : on passe par Entra ID</li></ul></div>
+  </div>
+
+  <div class="note warn"><strong>Compte de service à privilèges :</strong> l'application Microsoft Graph de midPoint peut écrire dans l'annuaire, ce qui en fait une cible de choix.
+    Mesures : droits d'application strictement nécessaires, certificat plutôt qu'un secret partagé, périmètre limité aux comptes issus du fichier RH (les comptes d'urgence et d'administration restent hors périmètre),
+    alerte sur les connexions de l'application, accès à l'interface par SSO avec MFA.</div>
+</section>
+
+<!-- =============================== DESIGN SYSTEME =============================== -->
+<section id="composants">
+  <h2>8. Design système : composants</h2>
+  <table>
+    <thead><tr><th>Composant</th><th>Techno</th><th>Responsabilité</th><th>Port</th><th>Sécurité clé</th></tr></thead>
+    <tbody>
+      <tr><td>Cloudflare</td><td>Service externe (DNS proxifié)</td><td>CDN, WAF, protection DDoS, rate limiting, TLS public</td><td>443</td><td>Règles WAF, mode TLS Full (strict), origine verrouillée</td></tr>
+      <tr><td>edge-nginx</td><td>Nginx sur EC2</td><td>Terminaison TLS, reverse proxy, rate limiting</td><td>443 (<code>dev</code>) ; 80 et 443 (<code>lab</code>)</td><td>TLS 1.2+, headers, <code>server_tokens off</code>, accepte uniquement Cloudflare (SG et Origin Pull authentifié) ; ModSecurity ou Coraza avec OWASP CRS dans le lab</td></tr>
+      <tr><td>Traefik</td><td>Contrôleur Ingress ou Gateway API dans Kubernetes</td><td>Routage HTTP vers les services</td><td>80/443 internes</td><td>Pas d'exposition de <code>/metrics</code></td></tr>
+      <tr><td>api-python</td><td>FastAPI, SQLAlchemy</td><td>Authentification, catalogue, commandes</td><td>8000</td><td>JWT court, argon2, requêtes paramétrées</td></tr>
+      <tr><td>collector-go</td><td>Go, client Prometheus</td><td>Réception d'événements, métriques</td><td>8081</td><td>Validation stricte, corps limité</td></tr>
+      <tr><td>Redis</td><td>Conteneur dans Kubernetes (image officielle épinglée)</td><td>Cache du catalogue, compteurs de rate limiting (perte acceptable)</td><td>6379</td><td>ACL, mot de passe en Secret, ClusterIP, NetworkPolicy</td></tr>
+      <tr><td>PostgreSQL</td><td>RDS (dev) ou conteneur (lab)</td><td>Persistance</td><td>5432</td><td>Subnet privé, chiffrement, SG restreint ; sauvegardes et restauration à un instant donné (RPO 15 min, RTO 2 h)</td></tr>
+      <tr><td>Prometheus, Alertmanager, Grafana</td><td>Kubernetes</td><td>Métriques, alertes et tableaux de bord</td><td>9090 / 9093 / 3000</td><td>Accès interne uniquement</td></tr>
+      <tr><td>bastion</td><td>EC2 Linux</td><td>Point d'entrée d'administration</td><td>22</td><td>Session Manager (SSO) ou clés, IP d'admin filtrées</td></tr>
+      <tr><td>Entra ID et IAM Identity Center</td><td>Services d'identité (Azure et AWS)</td><td>Annuaire, SSO, MFA, provisioning des groupes, permission sets</td><td>443</td><td>MFA, accès conditionnel, groupes plats, aucune clé longue durée</td></tr>
+      <tr><td>midPoint (optionnel)</td><td>Java et PostgreSQL, Docker Compose sur EC2 (compte <code>platform</code>)</td><td>Gouvernance des identités : cycle de vie piloté par le fichier RH, rôles, revues d'accès</td><td>8080 (interne)</td><td>Aucun port public, accès par Session Manager, SSO avec MFA, certificat pour le connecteur Graph</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="redis">
+  <h2>9. Cache Redis</h2>
+  <p class="lead">Redis sert de cache partagé entre les replicas de l'API, selon le schéma « cache-aside » : l'API interroge d'abord Redis,
+    puis la base en cas d'absence, et remplit le cache. Redis s'exécute dans un conteneur, déployé dans le cluster Kubernetes
+    avec les mêmes manifestes dans les environnements lab et dev.</p>
+
+  <table>
+    <thead><tr><th>Usage</th><th>Clé (exemple)</th><th>Durée de vie</th><th>Invalidation</th></tr></thead>
+    <tbody>
+      <tr><td>Cache du catalogue</td><td><code>products:list:v1</code>, <code>product:ID</code></td><td>60 à 300 secondes</td><td>Suppression de la clé à chaque création ou modification de produit</td></tr>
+      <tr><td>Rate limiting applicatif</td><td><code>rl:login:IP</code> (INCR puis EXPIRE)</td><td>60 secondes</td><td>Expiration</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><strong>Pas de révocation de jetons dans Redis :</strong> avec <code>allkeys-lru</code> et un fonctionnement dégradé sans Redis, une liste de jetons révoqués pourrait être évincée ou ignorée, et un jeton révoqué redeviendrait valide. La révocation repose sur la colonne <code>token_version</code> de la table <code>users</code> (PostgreSQL), vérifiée à chaque requête.</div>
+  <div class="note warn"><strong>À ne jamais mettre dans Redis :</strong> commandes, données personnelles, hash de mots de passe.</div>
+
+  <div class="cols">
+    <div class="card"><h4>Accès</h4>
+      <ul><li>ACL avec un utilisateur dédié à l'API, mot de passe fort fourni par un Secret</li><li>Image officielle épinglée, exécution en non-root</li><li>Commandes dangereuses interdites par ACL (FLUSHALL, CONFIG, KEYS)</li></ul></div>
+    <div class="card"><h4>Isolation</h4>
+      <ul><li>Service de type ClusterIP uniquement, jamais exposé par l'ingress ni en NodePort</li><li>NetworkPolicy : seul <code>api-python</code> joint le port 6379</li><li>TLS en transit en option pour aller plus loin</li></ul></div>
+    <div class="card"><h4>Fonctionnement dégradé</h4>
+      <ul><li>Timeout court (de l'ordre de 100 ms)</li><li>Si Redis est indisponible, l'API lit directement en base</li><li>Mémoire bornée (<code>maxmemory</code>, politique <code>allkeys-lru</code>)</li><li>Cache pur sans persistance : un redémarrage vide le cache</li></ul></div>
+    <div class="card"><h4>Mesures</h4>
+      <ul><li>Métriques <code>cache_hits_total</code>, <code>cache_misses_total</code>, <code>cache_errors_total</code></li><li>Taux de réussite du cache dans Grafana</li><li>Mémoire, évictions et connexions via un exporter Redis</li></ul></div>
+  </div>
+</section>
+
+<section id="decisions">
+  <h2>10. Décisions d'architecture (ADR)</h2>
+  <table>
+    <thead><tr><th>#</th><th>Décision</th><th>Alternatives</th><th>Raison</th></tr></thead>
+    <tbody>
+      <tr><td>ADR-1</td><td>Nginx sur EC2 en edge, devant l'ingress</td><td>ALB managé</td><td>Fait pratiquer Linux, Ansible et Nginx ; l'ALB peut être proposé en variante</td></tr>
+      <tr><td>ADR-2</td><td>k3s sur EC2 par défaut, EKS en option</td><td>EKS seul</td><td>Le control plane EKS est facturé à l'heure ; k3s réduit le coût du lab</td></tr>
+      <tr><td>ADR-3</td><td>Kustomize avec overlays <code>lab</code> et <code>dev</code></td><td>Helm</td><td>Plus simple à lire pour un niveau intermédiaire ; Helm reste possible pour Traefik et Prometheus</td></tr>
+      <tr><td>ADR-4</td><td>Backend Terraform S3 avec verrouillage, un état par environnement (<code>lab</code>, <code>dev</code>, <code>registry</code>, <code>lab-ci/&lt;run&gt;</code>)</td><td>État local, état unique partagé</td><td>Travail en binôme, état protégé et versionné ; détruire un environnement ne touche jamais les autres</td></tr>
+      <tr><td>ADR-5</td><td>Tests offensifs et de charge uniquement dans l'environnement lab (AWS isolé et jetable)</td><td>Tests sur dev, ou sandbox locale</td><td>Séparation des environnements, coût maîtrisé, respect de la politique de tests d'AWS</td></tr>
+      <tr><td>ADR-6</td><td>Authentification CI vers AWS par OIDC</td><td>Clés d'accès statiques</td><td>Aucun secret longue durée dans le dépôt ; confiance limitée au dépôt et à l'environnement GitHub</td></tr>
+      <tr><td>ADR-7</td><td>Événements envoyés au collecteur en best effort</td><td>File de messages (Kafka, SQS)</td><td>Garde l'application simple ; une panne du collecteur ne bloque pas l'API</td></tr>
+      <tr><td>ADR-8</td><td>Cloudflare devant l'edge (DNS proxifié, CDN, WAF)</td><td>ALB + AWS WAF + CloudFront</td><td>Mise en place rapide, configuration par Terraform ; le plan gratuit couvre DNS, CDN, TLS et une protection de base (Free Managed Ruleset, une règle de rate limiting) ; la variante AWS reste possible</td></tr>
+      <tr><td>ADR-9</td><td>Redis en conteneur dans Kubernetes, en cache-aside</td><td>ElastiCache, cache mémoire dans le process</td><td>Même déploiement dans lab et dev, moins coûteux ; cache partagé entre replicas ; l'API reste fonctionnelle sans Redis</td></tr>
+      <tr><td>ADR-10</td><td>Verrouillage de l'origine (IP Cloudflare et Authenticated Origin Pulls)</td><td>Origine accessible publiquement</td><td>Empêche de contourner le WAF en attaquant directement l'EC2</td></tr>
+      <tr><td>ADR-11</td><td>WAF et CDN reproduits dans le lab (ModSecurity ou Coraza avec OWASP CRS, <code>proxy_cache</code>)</td><td>Attaquer le domaine protégé par Cloudflare</td><td>Les attaques ne passent jamais par Cloudflare ni ne ciblent dev ; la configuration Cloudflare se valide par plan et revue de code</td></tr>
+      <tr><td>ADR-12</td><td>Traefik comme contrôleur d'ingress</td><td>ingress-nginx communautaire</td><td>ingress-nginx est retiré depuis mars 2026 (plus de correctifs de sécurité) ; Traefik est maintenu et livré par défaut avec k3s</td></tr>
+      <tr><td>ADR-13</td><td>Tout sur AWS : aucune VM, aucun cluster ni émulateur local</td><td>Sandbox locale (Multipass, kind, LocalStack)</td><td>Environnement identique pour tous, aucune contrainte matérielle ni licence d'émulateur ; le coût est maîtrisé par les budgets, l'arrêt automatique et la destruction du lab</td></tr>
+      <tr><td>ADR-14</td><td>Entra ID comme annuaire unique, fédéré à AWS IAM Identity Center (SAML et SCIM)</td><td>Utilisateurs IAM locaux, annuaire natif d'IAM Identity Center</td><td>Une identité par personne, MFA et accès conditionnel centralisés, départ propagé automatiquement par SCIM ; tenant gratuit et permanent, complété par l'essai P2 pour l'affectation de groupes ; scénario d'entreprise réaliste</td></tr>
+      <tr><td>ADR-15</td><td>Accès humains par SSO et Session Manager, sans clé d'accès longue durée</td><td>Clés d'accès IAM, clés SSH partagées</td><td>Pas de secret à voler ou à oublier ; traçabilité nominative dans CloudTrail</td></tr>
+      <tr><td>ADR-16</td><td>Groupes Entra ID plats, déclinés par binôme</td><td>Groupes imbriqués, droits par utilisateur</td><td>SCIM ne synchronise pas les groupes imbriqués ; chaque squad n'administre que ses comptes</td></tr>
+      <tr><td>ADR-17</td><td>Azure limité à l'identité</td><td>Charges applicatives multi-cloud</td><td>Évite de doubler l'infrastructure, les coûts et la complexité ; le tenant gratuit, complété par l'essai P2 pendant les 30 jours, suffit</td></tr>
+      <tr><td>ADR-18</td><td>midPoint en module optionnel au-dessus d'Entra ID</td><td>Gouvernance intégrée à Entra ID (licences payantes), tout en Terraform, ou rien</td><td>Montre un cycle de vie piloté par les RH et des revues d'accès durables sans licence payante ; optionnel car la courbe d'apprentissage et la charge d'hébergement sont élevées</td></tr>
+      <tr><td>ADR-19</td><td>Points uniques de défaillance acceptés pour la formation (un edge, une NAT, un serveur k3s)</td><td>Haute disponibilité complète sur deux zones</td><td>Coût et complexité ; la variante de production est documentée et présentée au comité comme risque résiduel</td></tr>
+      <tr><td>ADR-20</td><td>Lab éphémère du CI avec état Terraform séparé, déploiement par Session Manager</td><td>Pipeline qui réutilise l'état du lab de travail ; API du cluster ouverte aux IP de GitHub</td><td>Ne jamais détruire le lab des élèves ; les runners n'ont pas d'adresse fixe ; pas d'API Kubernetes exposée</td></tr>
+      <tr><td>ADR-21</td><td>Révocation des jetons par <code>token_version</code> en base</td><td>Liste de jetons révoqués dans Redis</td><td>Redis évince des clés et l'API fonctionne sans lui : une révocation ne doit pas pouvoir disparaître</td></tr>
+      <tr><td>ADR-22</td><td>ECR dans le compte <code>dev</code>, avec un état Terraform séparé et permanent, lu par le lab grâce à une politique de dépôt</td><td>Un registre par compte</td><td>Une seule publication par commit, mêmes images testées et promues</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="menaces">
+  <h2>11. Modèle de menaces (STRIDE simplifié)</h2>
+  <table>
+    <thead><tr><th>Catégorie</th><th>Menace</th><th>Contre-mesure</th><th>Outil de vérification</th></tr></thead>
+    <tbody>
+      <tr><td>Spoofing</td><td>Vol ou forge de jeton JWT</td><td>Clé secrète en Secret Kubernetes, durée courte, vérification de signature</td><td>Tests pytest, ZAP</td></tr>
+      <tr><td>Spoofing</td><td>Brute force SSH</td><td>Clés uniquement, fail2ban, accès via bastion</td><td>Tests Molecule, Lynis</td></tr>
+      <tr><td>Spoofing</td><td>Bourrage d'identifiants sur <code>/auth/login</code> (constat 1 de l'audit)</td><td>Rate limiting Cloudflare et Nginx, ralentissement par compte et par IP, message d'erreur identique, alerte sur un pic de <code>LoginFailed</code></td><td>Tests pytest, quelques tentatives bornées sur le lab</td></tr>
+      <tr><td>Tampering</td><td>Injection SQL</td><td>Requêtes paramétrées via ORM, validation Pydantic</td><td>Bandit, Semgrep, ZAP</td></tr>
+      <tr><td>Tampering</td><td>Image altérée ou vulnérable</td><td>Versions épinglées, scan Trivy, tags par SHA</td><td>Trivy, Kyverno</td></tr>
+      <tr><td>Repudiation</td><td>Action d'administration non tracée</td><td>auditd, logs centralisés, <code>sudo</code> journalisé</td><td>Tests testinfra</td></tr>
+      <tr><td>Information disclosure</td><td>Secret committé dans Git</td><td>gitleaks en pre-commit et en CI</td><td>gitleaks</td></tr>
+      <tr><td>Information disclosure</td><td>Lecture des commandes d'un autre utilisateur</td><td>Contrôle d'accès par propriétaire</td><td>Tests pytest, test Red Team</td></tr>
+      <tr><td>Information disclosure</td><td>Base de données exposée</td><td>RDS en subnet privé, SG restreint</td><td>Checkov, nmap sur le lab</td></tr>
+      <tr><td>Denial of service</td><td>Saturation de l'API ou DDoS</td><td>Cloudflare (DDoS, rate limiting), rate limiting Nginx, cache, requests/limits, HPA</td><td>k6 sur le lab</td></tr>
+      <tr><td>Elevation of privilege</td><td>Pod privilégié ou évasion de conteneur</td><td>PSA <code>restricted</code>, non-root, RBAC minimal</td><td>kube-bench, Kyverno</td></tr>
+      <tr><td>Elevation of privilege</td><td>Mouvement latéral entre pods</td><td>NetworkPolicy <code>default-deny</code></td><td>Tests de connectivité</td></tr>
+      <tr><td>Spoofing</td><td>Contournement du WAF en attaquant directement l'origine</td><td>SG limité aux IP Cloudflare, Authenticated Origin Pulls, DNS proxifié</td><td>Test d'accès direct sur le lab</td></tr>
+      <tr><td>Information disclosure</td><td>Web cache deception : réponse privée mise en cache par le CDN</td><td>Bypass du cache sur <code>/auth/*</code>, <code>/orders*</code> et <code>Authorization</code> ; <code>Cache-Control: private, no-store</code></td><td>Tests de cache sur le lab</td></tr>
+      <tr><td>Tampering</td><td>Cache poisoning via des en-têtes non inclus dans la clé de cache</td><td>Clé de cache stricte, en-têtes <code>X-Forwarded-*</code> ignorés ou normalisés</td><td>Tests de cache sur le lab</td></tr>
+      <tr><td>Information disclosure</td><td>Redis exposé ou sans authentification</td><td>ACL et mot de passe en Secret, ClusterIP, NetworkPolicy</td><td>Tests de connectivité depuis un autre pod, Trivy config</td></tr>
+      <tr><td>Spoofing</td><td>Vol des identifiants d'un administrateur</td><td>SSO avec MFA, accès conditionnel, accès d'administration temporaire (PIM), comptes d'urgence surveillés</td><td>Journaux de connexion Entra ID, test de connexion sans MFA</td></tr>
+      <tr><td>Elevation of privilege</td><td>Accès conservés après un départ ou une mobilité</td><td>Synchronisation SCIM, désactivation du compte, revues d'accès, durée de session limitée</td><td>Scénario de départ rejoué, revue d'accès</td></tr>
+      <tr><td>Repudiation</td><td>Action d'administration AWS non attribuable à une personne</td><td>Identités nominatives par SSO, CloudTrail d'organisation conservé 12 mois</td><td>CloudTrail, rapport d'identifiants IAM</td></tr>
+      <tr><td>Tampering</td><td>Désactivation des journaux ou sortie de l'organisation</td><td>SCP qui interdisent l'arrêt de CloudTrail et la sortie de l'organisation</td><td>Test de refus par SCP</td></tr>
+      <tr><td>Spoofing</td><td>Jeton d'administration forgé ou rejoué</td><td>Validation de la signature, de l'émetteur, de l'audience et de l'expiration</td><td>Tests pytest</td></tr>
+      <tr><td>Spoofing</td><td>Réutilisation d'un jeton client après déconnexion</td><td>JWT court, <code>token_version</code> en base vérifié à chaque requête</td><td>Tests pytest avec Redis arrêté</td></tr>
+      <tr><td>Elevation of privilege</td><td>Un pod vole les identifiants du nœud (service de métadonnées)</td><td>IMDSv2 avec limite de sauts à 1, rôle de nœud minimal</td><td>Test depuis un pod</td></tr>
+      <tr><td>Elevation of privilege</td><td>Un workflow de CI non autorisé obtient le rôle de déploiement</td><td>Confiance OIDC limitée au dépôt et à l'environnement, approbation pour <code>dev</code></td><td>Test depuis une autre branche</td></tr>
+      <tr><td>Elevation of privilege</td><td>Vol du certificat ou abus du compte de service de midPoint (droits d'écriture sur l'annuaire)</td><td>Droits minimaux, certificat à rotation, périmètre limité au fichier RH, alerte sur les connexions de l'application, interface derrière SSO et MFA</td><td>Journaux Entra ID, test de non-régression sur les comptes d'urgence</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="tests">
+  <h2>12. Stratégie de tests</h2>
+  <div class="cols">
+    <div class="card"><h4>Unitaires</h4><ul><li>pytest + coverage (≥ 70 %)</li><li>go test sur les handlers</li><li>terraform test avec providers simulés</li><li>Cache Redis : réussite, expiration, invalidation, Redis indisponible, réponses privées jamais en cache</li></ul></div>
+    <div class="card"><h4>Configuration</h4><ul><li>Molecule + testinfra</li><li>ansible-lint, tflint</li><li>kubeconform</li></ul></div>
+    <div class="card"><h4>Intégration</h4><ul><li>Smoke tests après déploiement</li><li>Tests de NetworkPolicy</li><li>Test API ↔ collector</li><li>Test de restauration de la base chronométré (RPO, RTO)</li></ul></div>
+    <div class="card"><h4>Sécurité statique</h4><ul><li>Bandit, Semgrep, gitleaks</li><li>Checkov, Hadolint</li><li>Trivy (image et config)</li></ul></div>
+    <div class="card"><h4>Sécurité dynamique (lab)</h4><ul><li>OWASP ZAP baseline</li><li>nmap</li><li>Finale Red/Blue</li></ul></div>
+    <div class="card"><h4>Performance (lab)</h4><ul><li>k6 ou Locust</li><li>Latence p95, taux d'erreur</li><li>Vérification du HPA</li></ul></div>
+    <div class="card"><h4>WAF et cache (lab)</h4><ul><li>Charges SQLi et XSS bloquées par ModSecurity + CRS</li><li>Scénarios de cache poisoning et de web cache deception</li><li>Origine inaccessible sans certificat client</li></ul></div>
+    <div class="card"><h4>Identité</h4><ul><li>Matrice de droits vérifiée par script</li><li>Jetons OIDC invalides refusés</li><li>Jetons clients refusés après déconnexion (<code>token_version</code>)</li><li>Scénario de départ rejoué</li></ul></div>
+  </div>
+</section>
+
+<section id="observabilite">
+  <h2>13. Observabilité</h2>
+  <table>
+    <thead><tr><th>Signal</th><th>Source</th><th>Usage</th></tr></thead>
+    <tbody>
+      <tr><td>Métriques applicatives</td><td><code>/metrics</code> de l'API et du collecteur</td><td>Requêtes, erreurs, latence, compteurs d'événements</td></tr>
+      <tr><td>Métriques de sécurité</td><td>Événement <code>LoginFailed</code> agrégé par le collecteur</td><td>Alerte Alertmanager sur un pic d'échecs de connexion</td></tr>
+      <tr><td>Logs système</td><td>journald, auditd, Nginx</td><td>Investigation et audit</td></tr>
+      <tr><td>Logs applicatifs</td><td>Sortie standard des pods</td><td>Diagnostic, centralisation CloudWatch en AWS</td></tr>
+      <tr><td>Santé</td><td><code>/healthz</code>, <code>/readyz</code></td><td>Sondes Kubernetes, rollouts</td></tr>
+      <tr><td>Cache</td><td><code>cache_hits_total</code>, <code>cache_misses_total</code>, <code>cache_errors_total</code>, exporter Redis</td><td>Taux de réussite, mémoire, évictions, erreurs</td></tr>
+      <tr><td>Identité</td><td>Journaux de connexion Entra ID, CloudTrail d'organisation, rapport d'identifiants IAM</td><td>Détection des connexions suspectes, preuves pour l'audit et l'assureur</td></tr>
+      <tr><td>Périmètre Cloudflare</td><td>Analytique et événements de sécurité de la zone</td><td>Requêtes bloquées par le WAF, taux de cache du CDN</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- =============================== UML =============================== -->
+<section id="uml-usecase">
+  <h2>14. UML — Cas d'utilisation</h2>
+  <p class="lead">Acteurs et fonctions du système (notation en flowchart ; les acteurs sont représentés par des nœuds arrondis).</p>
+  <div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  client(["Client"])
+  admin(["Personnel SecureShop - SSO Entra ID"])
+  devops(["Ingénieur DevOps - élève"])
+  blue(["Analyste sécurité - Blue Team"])
+  subgraph SYS["SecureShop Platform"]
+    uc1["S'inscrire et se connecter"]
+    uc2["Consulter le catalogue"]
+    uc3["Passer une commande"]
+    uc4["Consulter ses commandes"]
+    uc5["Gérer les produits - rôle catalog-manager ou admin"]
+    uc6["Provisionner l'infrastructure"]
+    uc7["Configurer et durcir les serveurs"]
+    uc8["Déployer sur Kubernetes"]
+    uc9["Scanner les vulnérabilités"]
+    uc10["Consulter métriques et alertes"]
+    uc11["Configurer Cloudflare - DNS, WAF, cache"]
+    uc12["Surveiller le cache Redis"]
+    uc13["Se connecter par SSO Entra ID"]
+    uc14["Consulter les commandes des clients - rôle support"]
+  end
+  client --> uc1
+  client --> uc2
+  client --> uc3
+  client --> uc4
+  admin --> uc13
+  admin --> uc5
+  admin --> uc14
+  devops --> uc6
+  devops --> uc7
+  devops --> uc8
+  blue --> uc9
+  blue --> uc10
+  devops --> uc10
+  devops --> uc11
+  devops --> uc12
+  blue --> uc11
+  uc3 -.->|inclut| uc1
+  uc4 -.->|inclut| uc1
+</pre>
+  </div>
+  <p class="caption">Figure 9 — Diagramme de cas d'utilisation.</p>
+</section>
+
+<section id="uml-classes">
+  <h2>15. UML — Diagramme de classes</h2>
+  <p class="lead">Modèle du domaine et des services de l'API Python, et collaboration avec le collecteur Go.</p>
+  <div class="diagram">
+<pre class="mermaid">
+classDiagram
+  class User {
+    +UUID id
+    +str email
+    -str password_hash
+    +int token_version
+    +datetime created_at
+    +verify_password(pwd) bool
+  }
+  class StaffPrincipal {
+    +str object_id
+    +str upn
+    +list~AppRole~ roles
+  }
+  class AppRole {
+    &lt;&lt;enumeration&gt;&gt;
+    SUPPORT
+    CATALOG_MANAGER
+    ADMIN
+  }
+  class Product {
+    +UUID id
+    +str name
+    +Decimal price
+    +int stock
+    +is_available(qty) bool
+  }
+  class Order {
+    +UUID id
+    +OrderStatus status
+    +Decimal total
+    +datetime created_at
+    +compute_total() Decimal
+    +transition_to(status) void
+  }
+  class OrderItem {
+    +int quantity
+    +Decimal unit_price
+  }
+  class OrderStatus {
+    &lt;&lt;enumeration&gt;&gt;
+    PENDING
+    PAID
+    SHIPPED
+    CANCELLED
+  }
+  class AuthService {
+    +register(email, pwd) User
+    +login(email, pwd) str
+    +verify_token(token) User
+    +verify_staff_token(token) StaffPrincipal
+    +logout(user) void
+  }
+  class OrderService {
+    +create_order(user, items) Order
+    +get_order(user, id) Order
+  }
+  class EventPublisher {
+    +publish(event) void
+  }
+  class Collector {
+    &lt;&lt;service&gt;&gt;
+    +POST /events
+    +GET /metrics
+    +GET /healthz
+  }
+  class CatalogService {
+    +list_products() list
+    +get_product(id) Product
+    +create_product(data) Product
+    +update_product(id, data) Product
+  }
+  class CacheService {
+    +get(key) str
+    +set(key, value, ttl) void
+    +invalidate(key) void
+  }
+  class Redis {
+    &lt;&lt;service&gt;&gt;
+    +GET key
+    +SET key value EX ttl
+    +DEL key
+  }
+  User "1" --> "*" Order : passe
+  Order "1" *-- "1..*" OrderItem : contient
+  OrderItem "*" --> "1" Product : référence
+  StaffPrincipal --> AppRole
+  AuthService ..> StaffPrincipal : valide les jetons Entra ID
+  Order --> OrderStatus
+  AuthService ..> User : gère
+  OrderService ..> Order : crée
+  OrderService ..> EventPublisher : notifie
+  AuthService ..> EventPublisher : notifie
+  CatalogService ..> Product : lit et écrit
+  CatalogService ..> CacheService : utilise
+  CacheService ..> Redis : TCP 6379
+  EventPublisher ..> Collector : HTTP POST
+</pre>
+  </div>
+  <p class="caption">Figure 10 — Classes du domaine et des services.</p>
+</section>
+
+<section id="uml-er">
+  <h2>16. Modèle de données (ER)</h2>
+  <div class="diagram">
+<pre class="mermaid">
+erDiagram
+  USERS ||--o{ ORDERS : passe
+  ORDERS ||--|{ ORDER_ITEMS : contient
+  PRODUCTS ||--o{ ORDER_ITEMS : "est commandé dans"
+  USERS {
+    uuid id PK
+    string email UK
+    string password_hash
+    int token_version
+    timestamp created_at
+  }
+  PRODUCTS {
+    uuid id PK
+    string name
+    decimal price
+    int stock
+  }
+  ORDERS {
+    uuid id PK
+    uuid user_id FK
+    string status
+    decimal total
+    timestamp created_at
+  }
+  ORDER_ITEMS {
+    uuid id PK
+    uuid order_id FK
+    uuid product_id FK
+    int quantity
+    decimal unit_price
+  }
+</pre>
+  </div>
+  <p class="caption">Figure 11 — Schéma relationnel PostgreSQL.</p>
+</section>
+
+<section id="uml-seq-order">
+  <h2>17. UML — Séquence : connexion et commande</h2>
+  <div class="diagram">
+<pre class="mermaid">
+sequenceDiagram
+  autonumber
+  actor C as Client
+  participant CF as Cloudflare WAF et CDN
+  participant N as Nginx edge
+  participant I as Traefik
+  participant A as api-python
+  participant D as PostgreSQL
+  participant G as collector-go
+  C->>CF: POST /auth/login en HTTPS
+  CF->>CF: DDoS, WAF, rate limiting, pas de cache
+  CF->>N: requête vers l'origine
+  N->>N: TLS, vérification Cloudflare, rate limiting, headers
+  N->>I: proxy vers l'ingress
+  I->>A: route /auth/login
+  A->>D: SELECT utilisateur par email
+  D-->>A: utilisateur, hash argon2 et token_version
+  alt mot de passe valide
+    A-->>C: 200 et JWT court, avec token_version
+    A--)G: événement LoginSucceeded
+  else échec, quelle qu'en soit la cause
+    A->>A: ralentissement par compte et par IP
+    A-->>C: 401 avec un message identique pour tous les échecs
+    A--)G: événement LoginFailed
+  end
+  C->>A: POST /orders avec Bearer JWT, via Cloudflare, Nginx et ingress
+  A->>A: vérifier signature et expiration du JWT
+  A->>D: lire users.token_version
+  D-->>A: version courante
+  alt version du jeton différente
+    A-->>C: 401, jeton révoqué
+  else version identique
+    A->>D: vérifier le stock et insérer la commande
+    D-->>A: commande créée
+    A-->>C: 201 et identifiant de commande
+    A--)G: événement OrderCreated
+  end
+  G->>G: incrémenter les compteurs Prometheus
+  Note over C,D: POST /auth/logout incrémente users.token_version, tous les jetons du client deviennent invalides
+</pre>
+  </div>
+  <p class="caption">Figure 12 — Authentification et création de commande : la révocation est vérifiée en base à chaque requête (ADR-21) ; les flèches ouvertes représentent des appels asynchrones best effort vers le collecteur.</p>
+</section>
+
+<section id="uml-seq-cache">
+  <h2>18. UML — Séquence : catalogue et cache</h2>
+  <p class="lead">Deux niveaux de cache se succèdent : le CDN Cloudflare, puis Redis côté application.</p>
+  <div class="diagram">
+<pre class="mermaid">
+sequenceDiagram
+  autonumber
+  actor C as Client
+  participant CF as Cloudflare CDN
+  participant N as Nginx edge
+  participant A as api-python
+  participant R as Redis
+  participant D as PostgreSQL
+  C->>CF: GET /products
+  alt réponse présente dans le cache Cloudflare
+    CF-->>C: 200 servi depuis le edge
+  else absente ou expirée
+    CF->>N: GET /products vers l'origine
+    N->>A: proxy via l'ingress
+    A->>R: GET products:list:v1
+    alt cache Redis réussi
+      R-->>A: liste en JSON
+    else cache Redis manqué
+      A->>D: SELECT des produits
+      D-->>A: produits
+      A->>R: SET products:list:v1 avec TTL 120 s
+    end
+    A-->>CF: 200 avec Cache-Control public et max-age 60
+    CF-->>C: 200 et mise en cache au edge
+  end
+  Note over C,D: création ou modification d'un produit par le personnel : suppression de la clé Redis, le CDN se met à jour à l'expiration de ses 60 s
+</pre>
+  </div>
+  <p class="caption">Figure 13 — Lecture du catalogue à travers le CDN et Redis.</p>
+  <div class="note">Pas de purge Cloudflare par l'API : elle exigerait un jeton Cloudflare dans l'application. Le catalogue tolère jusqu'à 60 secondes de retard au edge.</div>
+</section>
+
+<section id="uml-seq-cicd">
+  <h2>19. UML — Séquence : pipeline CI/CD</h2>
+  <div class="diagram">
+<pre class="mermaid">
+sequenceDiagram
+  autonumber
+  actor Dev as Élève
+  participant GH as GitHub
+  participant CI as GitHub Actions
+  participant KS as Lab éphémère du CI
+  participant ECR as ECR
+  participant TF as Terraform
+  participant K as Kubernetes AWS dev, via Session Manager
+  Dev->>GH: push et Pull Request
+  GH->>CI: déclenche le pipeline
+  CI->>CI: lint et tests unitaires
+  CI->>CI: scans gitleaks, Bandit, Semgrep, Checkov, Trivy config
+  CI->>CI: build des images, Hadolint et scan Trivy
+  alt vulnérabilité critique ou secret détecté
+    CI-->>GH: échec, merge bloqué
+  else contrôles réussis
+    CI->>CI: jeton OIDC échangé contre un rôle AWS, sans clé stockée
+    CI->>ECR: push des images taguées par SHA
+    CI->>TF: apply du lab éphémère, état lab-ci par run, VPC 10.31.0.0/16
+    CI->>KS: déploiement par Session Manager
+    CI->>KS: smoke tests, ZAP baseline, tests WAF et cache si ANS-007 et APP-008 sont faits
+    KS-->>CI: résultats
+    CI->>TF: destroy du lab éphémère, même en cas d'échec
+    CI->>TF: plan puis apply de dev, AWS et Cloudflare, après approbation
+    CI->>K: déploiement et rollout status
+    K-->>CI: déploiement sain
+    CI-->>GH: statut vert
+  end
+</pre>
+  </div>
+  <p class="caption">Figure 14 — Chaîne CI/CD : tests dynamiques dans un lab AWS créé puis détruit par le pipeline, promotion vers dev après validation.</p>
+</section>
+
+<section id="uml-state">
+  <h2>20. UML — États d'une commande</h2>
+  <div class="diagram">
+<pre class="mermaid">
+stateDiagram-v2
+  [*] --> PENDING : POST /orders
+  PENDING --> PAID : paiement simulé accepté
+  PENDING --> CANCELLED : annulation ou expiration
+  PAID --> SHIPPED : expédition
+  PAID --> CANCELLED : remboursement
+  SHIPPED --> [*]
+  CANCELLED --> [*]
+</pre>
+  </div>
+  <p class="caption">Figure 15 — Cycle de vie d'une commande.</p>
+</section>
+
+<section id="uml-k8s">
+  <h2>21. UML — Composants Kubernetes</h2>
+  <div class="diagram">
+<pre class="mermaid">
+flowchart TB
+  subgraph NS["Namespace secureshop - Pod Security restricted"]
+    ingress["Ingress Traefik"] --> svcApi["Service api :8000"]
+    svcApi --> depApi["Deployment api-python<br/>2 replicas, HPA 2 à 5"]
+    depApi --> svcCol["Service collector :8081"]
+    svcCol --> depCol["Deployment collector-go<br/>2 replicas"]
+    cm["ConfigMap<br/>configuration"] -.-> depApi
+    sec["Secrets chiffrés au repos<br/>DB_URL, clé JWT, mot de passe Redis"] -.-> depApi
+    sa["ServiceAccount dédié par service<br/>RBAC minimal"] -.-> depApi
+    sa -.-> depCol
+    np["NetworkPolicy<br/>default-deny + autorisations"] -.-> depApi
+    np -.-> depCol
+    redisDep["Deployment redis, non-root<br/>Service ClusterIP 6379"]
+    np -.-> redisDep
+    sec -.-> redisDep
+    pdb["PodDisruptionBudget api"] -.-> depApi
+    job["Job de migration Alembic"]
+  end
+  depApi -->|TCP 5432| db[("PostgreSQL en conteneur, lab, ou RDS, dev")]
+  job -.->|schéma| db
+  depApi -->|TCP 6379| redisDep
+  mon["Prometheus"] -.->|ServiceMonitor| depApi
+  mon -.->|ServiceMonitor| depCol
+</pre>
+  </div>
+  <p class="caption">Figure 16 — Objets Kubernetes et leurs relations.</p>
+</section>
+
+<section id="uml-activity">
+  <h2>22. UML — Diagramme d'activité : pipeline de décision</h2>
+  <div class="diagram">
+<pre class="mermaid">
+flowchart TD
+  s(["Push ou Pull Request"]) --> l["Lint : ruff, golangci-lint, ansible-lint, tflint, kubeconform, Hadolint"]
+  l --> t["Tests : pytest, go test, terraform test, molecule"]
+  t --> q{"Tests réussis ?"}
+  q -->|non| x(["Échec"])
+  q -->|oui| sc["Scans : gitleaks, Bandit, Semgrep, Checkov, Trivy config"]
+  sc --> b["Build des images et scan Trivy"]
+  b --> g{"CVE critique ou secret ?"}
+  g -->|oui| x
+  g -->|non| p["Push des images vers ECR"]
+  p --> d1["terraform apply du lab éphémère du CI, état lab-ci par run, déploiement par Session Manager"]
+  d1 --> z["Smoke tests, ZAP baseline, tests WAF et cache"]
+  z --> dz["terraform destroy du lab éphémère, même en cas d'échec"]
+  dz --> ok{"Résultats conformes ?"}
+  ok -->|non| x
+  ok -->|oui| ap{"Approbation manuelle ?"}
+  ap -->|refusée| x
+  ap -->|accordée| d2["terraform apply AWS et Cloudflare, déploiement dev"]
+  d2 --> e(["Succès"])
+</pre>
+  </div>
+  <p class="caption">Figure 17 — Décisions du pipeline CI/CD. Le test de charge k6 n'est pas dans le pipeline : il est lancé par un humain, sur le lab de travail, avec une charge bornée.</p>
+</section>
+
+<footer>
+  SecureShop Platform — projet fil rouge DevOps &amp; Cybersécurité · Version 1.1 · 11/12/2026 : alignée sur la description v1.5, la revue technique et les décisions d'architecture (ADR).
+  Voir aussi <code>discription de projet.md</code> et <code>ticket.md</code>.
+</footer>
+</main>
+</div>
+
+<script type="module">
+  const errorBox = document.getElementById('mermaid-error');
+  try {
+    const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
+    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: dark ? 'dark' : 'default',
+      securityLevel: 'strict',
+      flowchart: { htmlLabels: true, curve: 'basis' },
+      sequence: { mirrorActors: false, useMaxWidth: true }
+    });
+    await mermaid.run({ querySelector: 'pre.mermaid' });
+  } catch (e) {
+    console.error('Rendu Mermaid impossible :', e);
+    errorBox.style.display = 'block';
+  }
+</script>
+</body>
+</html>
