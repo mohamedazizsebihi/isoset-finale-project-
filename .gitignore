@@ -1,0 +1,76 @@
+# Terraform : états, plans et variables locales
+# (.terraform.lock.hcl reste versionné : il épingle les providers)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Secrets et identifiants : jamais dans le dépôt
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+kubeconfig*
+*.kubeconfig
+id_rsa*
+id_ecdsa*
+id_ed25519*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Go
+apps/collector-go/bin/
+*.test
+cover.out
+
+# Node (frontend optionnel)
+node_modules/
+.next/
+npm-debug.log*
+
+# Ansible et Molecule
+*.retry
+
+# Rapports de test et de scan
+reports/
+*.sarif
+
+# Éditeurs et systèmes
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+*.stackdump
+
+# Réglages locaux de Claude Code
+.claude/settings.local.json

@@ -9,8 +9,8 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | Outil | Ubuntu (WSL2) | Windows | À faire dans Ubuntu | Premier ticket concerné |
 |---|---|---|---|---|
 | Git | 2.34.1 | 2.44.0 | Rien | LAB-001 |
-| pre-commit | Absent | Absent | Installer | LAB-001 |
-| gitleaks | Absent | Absent | Installer | LAB-001 |
+| pre-commit | 4.6.2, installé le 11/12/2026 | Absent | Rien | LAB-001 |
+| gitleaks | 8.30.1, installé le 11/12/2026 (somme SHA-256 vérifiée) | Absent | Rien | LAB-001 |
 | Python | 3.10.12 | 3.12.0 | Choisir la version du projet (3.12 proposée) | APP-001 |
 | Docker | Binaire Windows seulement | Client 29.5.3, moteur arrêté | Démarrer Docker Desktop et vérifier l'intégration avec Ubuntu | APP-001 (tests sur PostgreSQL) |
 | Go | Absent | Absent | Installer | APP-004 |
@@ -40,3 +40,17 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 
 - Git pour Windows applique `core.autocrlf=true`. Sans `.gitattributes`, les scripts shell peuvent passer en fins de ligne Windows et casser sous Linux : le plan de LAB-001 ajoute ce fichier.
 - Les versions épinglées du projet (providers, images, k3s, actions GitHub) s'ajouteront ici, ticket par ticket.
+
+## Versions épinglées du projet
+
+Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub sont épinglées par SHA de commit, avec la version en commentaire.
+
+| Élément | Version | Où | Ticket |
+|---|---|---|---|
+| pre-commit | 4.6.2 (dernière version compatible avec Python 3.10 d'Ubuntu 22.04 ; la 4.7.0 exige un Python plus récent) | Poste, workflow `repo-checks` | LAB-001 |
+| Hook gitleaks | v8.30.1 | `.pre-commit-config.yaml`, image `ghcr.io/gitleaks/gitleaks` du workflow | LAB-001 |
+| pre-commit-hooks | v6.0.0 | `.pre-commit-config.yaml` | LAB-001 |
+| `actions/checkout` | v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`) | `repo-checks.yml` | LAB-001 |
+| `actions/setup-python` | v7.1.0 (`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`) | `repo-checks.yml` | LAB-001 |
+| Python du workflow | 3.12 | `repo-checks.yml` | LAB-001 |
+| Runner GitHub | `ubuntu-24.04` | `repo-checks.yml` | LAB-001 |
