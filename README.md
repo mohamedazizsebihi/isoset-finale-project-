@@ -25,7 +25,7 @@ Tout se lance depuis **Ubuntu sous WSL2**, à la racine du dépôt. Aucune VM ni
 Pour contribuer au dépôt, il faut au minimum Git, Python 3 et pre-commit. Les autres outils (Terraform, Ansible, kubectl…) arrivent ticket par ticket ; leurs versions sont dans [docs/versions.md](docs/versions.md).
 
 ```bash
-pipx install pre-commit==4.7.0   # ou : python3 -m pip install --user pre-commit==4.7.0
+pipx install pre-commit==4.6.2   # ou : python3 -m pip install --user pre-commit==4.6.2
 pre-commit install               # active les hooks avant chaque commit
 pre-commit run --all-files       # premier passage sur tout le dépôt
 ```
