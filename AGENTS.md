@@ -8,7 +8,7 @@ Solution de référence du projet fil rouge d'une formation DevOps et cybersécu
 
 | Document | À lire quand |
 |---|---|
-| [ticket.md](docs/projet/ticket.md) | Tu commences un ticket : description, critères d'acceptation, dépendances |
+| [ticket.md](docs/projet/ticket.md), absent du dépôt pour l'instant ; à défaut, [taches-par-lab.md](docs/taches-par-lab.md) | Tu commences un ticket : description, critères d'acceptation, dépendances. `taches-par-lab.md` n'en est qu'une lecture : fais confirmer les critères d'acceptation par le formateur |
 | [architecture.html](docs/projet/architecture.html) | Tu touches au réseau, aux flux, au cache, au modèle de données, ou tu cherches un ADR |
 | [discription de projet.md](<docs/projet/discription de projet.md>) | Tu cherches une exigence de sécurité ou de test, ou une différence entre `lab` et `dev` |
 | [scenario entreprise.md](<docs/projet/scenario entreprise.md>) | Tu touches aux utilisateurs, aux groupes, aux droits ou aux indicateurs |
@@ -36,8 +36,6 @@ Ces décisions ne changent que par un nouvel ADR approuvé par le formateur. Les
 
 ## 3. La structure du dépôt
 
-Les dossiers sont créés par LAB-001 ; tant que ce ticket n'est pas fait, seul `docs/` existe.
-
 ```
 secureshop/
 ├── infra/terraform/
@@ -57,6 +55,7 @@ secureshop/
 │   └── overlays/{lab,dev}/           # différences par environnement
 ├── security/                         # configurations Checkov, Trivy, ZAP, politiques Kyverno
 ├── tests/{load,e2e,k8s}/             # charge, bout en bout, NetworkPolicies
+├── scripts/                          # scripts d'exploitation (check-lab.sh)
 ├── .github/workflows/                # pipelines
 └── docs/                             # runbooks, ADR, identité, rapports
 ```
@@ -66,6 +65,8 @@ Le code d'identité (`entra/`, `aws-sso/`, `midpoint/`) va dans un dépôt disti
 ## 4. Les commandes
 
 Lance les commandes depuis Ubuntu sous WSL2, à la racine du dépôt. Une commande ne sert qu'une fois son dossier créé ; si l'outil manque (voir `docs/versions.md`), demande avant de l'installer.
+
+Si ton shell tourne sous Windows, passe chaque commande par `wsl -d Ubuntu --exec bash -lc 'cd ~/secureshop && <commande>'`. Git pour Windows refuse le chemin `\\wsl.localhost\…` (« dubious ownership ») ; sans `--exec`, un premier shell développe les `$variables` avant `bash`, et elles arrivent vides.
 
 ### Tu peux les lancer (local uniquement)
 
