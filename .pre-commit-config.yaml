@@ -1,0 +1,23 @@
+# Hooks lancés avant chaque commit (après `pre-commit install`) et par le workflow repo-checks.
+# Versions épinglées : pour les mettre à jour, `pre-commit autoupdate`, puis relire le diff dans une Pull Request.
+minimum_pre_commit_version: "4.0.0"
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ["--maxkb=500"]
+      - id: check-merge-conflict
+      - id: check-yaml
+        args: ["--allow-multiple-documents"]
+      # Les copies des originaux du formateur ne sont jamais réécrites ; gitleaks les scanne quand même.
+      - id: end-of-file-fixer
+        exclude: ^docs/projet/
+      - id: trailing-whitespace
+        exclude: ^docs/projet/

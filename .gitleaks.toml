@@ -1,0 +1,6 @@
+# Configuration gitleaks du dépôt : règles par défaut, aucune exception au départ.
+# Toute exception (allowlist) se justifie dans la Pull Request qui l'ajoute.
+title = "secureshop"
+
+[extend]
+useDefault = true

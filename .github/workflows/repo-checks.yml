@@ -1,0 +1,51 @@
+# Contrôles minimaux du dépôt (LAB-001), complétés par le pipeline de CI-001.
+# Contrôle obligatoire de la protection de main : jobs « pre-commit » et « gitleaks ».
+name: repo-checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Installer pre-commit
+        run: python -m pip install --no-cache-dir "pre-commit==4.7.0"
+      - name: Lancer tous les hooks
+        run: pre-commit run --all-files --show-diff-on-failure --color=always
+
+  # Le hook gitleaks ne lit que les fichiers en attente de commit : ce job scanne aussi
+  # l'historique des commits de la Pull Request (ou tout l'historique sur main).
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scanner les commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then range="$BASE_SHA..$HEAD_SHA"; else range="HEAD"; fi
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo \
+            ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            git . --config .gitleaks.toml --redact --verbose --log-opts="$range"
