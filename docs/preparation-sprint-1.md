@@ -47,7 +47,8 @@ Total : 41 points, comme dans le plan. Les tickets 1 à 4 ne demandent ni AWS ni
 - Contrôle `repo-checks` obligatoire, branche à jour avant fusion.
 - Push forcé et suppression interdits, aucun contournement, même pour les administrateurs.
 - Approbations : 1 pour les binômes. Seul sur le dépôt, on ne peut pas approuver sa propre Pull Request : 0 proposé pour la solution de référence (décision D2).
-- À vérifier : sur un dépôt **privé**, la protection de branche dépend de l'offre GitHub.
+- Le dépôt est **public** et le reste (décision du formateur du 11/12/2026) : la protection de branche est disponible quelle que soit l'offre.
+- À activer aussi, gratuit sur un dépôt public : *secret scanning* et *push protection*, en plus de gitleaks.
 
 ### Preuves des critères d'acceptation
 
@@ -63,7 +64,7 @@ Les dix incohérences annoncées le 10/12/2026 sont corrigées (section 6 de `re
 
 ### A. Informations manquantes
 
-1. **GitHub :** quelle organisation ou quel compte, dépôts publics ou privés, quelle offre ?
+1. **GitHub :** réglé le 11/12/2026. Dépôt public `mohamedazizsebihi/isoset-finale-project-`, qui le reste.
 2. **Région AWS :** proposition `eu-west-3` (Paris), cohérente avec le RGPD. La SCP devra laisser passer les services globaux, qui utilisent `us-east-1`.
 3. **Domaine Cloudflare :** lequel ? Sans domaine, TF-007 s'arrête à `terraform validate`.
 4. **Tenant Entra ID :** existe-t-il, et quel est son nom en `.onmicrosoft.com` ?

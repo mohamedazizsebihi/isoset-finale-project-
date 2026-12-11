@@ -118,6 +118,7 @@ Tu fournis la commande exacte, son effet, le résultat attendu et le retour arri
 - **Versions épinglées partout** (providers, images, actions GitHub, paquets, hooks), jamais `latest`.
 - **Langue :** code et identifiants en anglais ; documentation et messages de commit en français.
 - **Tags AWS :** `owner`, `project`, `env` sur toute ressource, par `default_tags`.
+- **Dépôt GitHub public :** aucun identifiant de compte AWS, de tenant ou d'abonnement, ni l'IP d'administration en clair. Ces valeurs vont dans un `*.tfvars` non versionné (avec un `*.tfvars.example` factice) ou dans SSM Parameter Store.
 
 ## 6. Le déroulé d'un ticket
 

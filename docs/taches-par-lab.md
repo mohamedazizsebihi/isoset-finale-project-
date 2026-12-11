@@ -4,7 +4,7 @@ Version du 11/12/2026, **à valider par le formateur**.
 
 Ce document découpe le projet en labs, un par module (M0 à M7, puis la clôture), et liste pour chacun les tâches à faire, l'endroit où elles s'exécutent et les preuves à produire.
 
-**Sources :** [backlog-status.md](backlog-status.md) pour les tickets, leurs dépendances et leurs priorités ; [discription de projet.md](<projet/discription de projet.md>), [architecture.html](projet/architecture.html) et [scenario entreprise.md](<projet/scenario entreprise.md>) pour le contenu des tâches. `ticket.md` manque dans `docs/projet/` : les critères d'acceptation exacts de chaque ticket sont à reprendre de ce fichier dès qu'il sera ajouté. Les tâches ci-dessous en sont une lecture, pas une copie.
+**Sources :** [backlog-status.md](backlog-status.md) pour les tickets, leurs dépendances et leurs priorités ; [discription de projet.md](<projet/discription de projet.md>), [architecture.html](projet/architecture.html) et [scenario entreprise.md](<projet/scenario entreprise.md>) pour le contenu des tâches. [ticket.md](projet/ticket.md) reste la référence pour les critères d'acceptation exacts de chaque ticket. Les tâches ci-dessous en sont une lecture, pas une copie.
 
 ## Légende
 
