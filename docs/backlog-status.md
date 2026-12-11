@@ -8,7 +8,7 @@ Généré le 10/12/2026 à partir de [ticket.md](projet/ticket.md), qui reste la
 
 | Ticket | Titre | Sprint | Priorité | Points | Dépendances | Réalisé par | Statut |
 |---|---|---|---|---|---|---|---|
-| LAB-001 | Mettre en place le dépôt Git et les règles de branches | 1 | P0 | 2 | — | Binôme | à faire |
+| LAB-001 | Mettre en place le dépôt Git et les règles de branches | 1 | P0 | 2 | — | Binôme | en cours |
 | LAB-002 | Construire le lab AWS et préparer le poste de travail | 1 | P0 | 5 | LAB-001, LAB-003, ID-004 | Binôme | à faire |
 | LAB-003 | Prendre en main les comptes AWS du binôme | 1 | P0 | 3 | ID-001, ID-003, ID-004 | Binôme | à faire |
 | LAB-004 | Clôture : destruction, nettoyage et révocation des accès | Clôture | P0 | 2 | DOC-003 | Binôme | à faire |

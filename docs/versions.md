@@ -40,3 +40,17 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 
 - Git pour Windows applique `core.autocrlf=true`. Sans `.gitattributes`, les scripts shell peuvent passer en fins de ligne Windows et casser sous Linux : le plan de LAB-001 ajoute ce fichier.
 - Les versions épinglées du projet (providers, images, k3s, actions GitHub) s'ajouteront ici, ticket par ticket.
+
+## Versions épinglées du projet
+
+Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub sont épinglées par SHA de commit, avec la version en commentaire.
+
+| Élément | Version | Où | Ticket |
+|---|---|---|---|
+| pre-commit | 4.7.0 | Poste, workflow `repo-checks` | LAB-001 |
+| Hook gitleaks | v8.30.1 | `.pre-commit-config.yaml`, image `ghcr.io/gitleaks/gitleaks` du workflow | LAB-001 |
+| pre-commit-hooks | v6.0.0 | `.pre-commit-config.yaml` | LAB-001 |
+| `actions/checkout` | v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`) | `repo-checks.yml` | LAB-001 |
+| `actions/setup-python` | v7.1.0 (`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`) | `repo-checks.yml` | LAB-001 |
+| Python du workflow | 3.12 | `repo-checks.yml` | LAB-001 |
+| Runner GitHub | `ubuntu-24.04` | `repo-checks.yml` | LAB-001 |
