@@ -8,7 +8,7 @@ Solution de référence du projet fil rouge d'une formation DevOps et cybersécu
 
 | Document | À lire quand |
 |---|---|
-| [ticket.md](docs/projet/ticket.md), absent du dépôt pour l'instant ; à défaut, [taches-par-lab.md](docs/taches-par-lab.md) | Tu commences un ticket : description, critères d'acceptation, dépendances. `taches-par-lab.md` n'en est qu'une lecture : fais confirmer les critères d'acceptation par le formateur |
+| [ticket.md](docs/projet/ticket.md) | Tu commences un ticket : description, critères d'acceptation, dépendances |
 | [architecture.html](docs/projet/architecture.html) | Tu touches au réseau, aux flux, au cache, au modèle de données, ou tu cherches un ADR |
 | [ADR-23-offre-gratuite.md](docs/adr/ADR-23-offre-gratuite.md) | Tu touches à l'infrastructure, à l'identité AWS ou aux coûts |
 | [discription de projet.md](<docs/projet/discription de projet.md>) | Tu cherches une exigence de sécurité ou de test, ou une différence entre `lab` et `dev` |
