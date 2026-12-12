@@ -17,6 +17,8 @@ func TestDecode(t *testing.T) {
 		reason events.Reason // empty means valid
 	}{
 		{"valid", `{"type":"LoginFailed","occurred_at":"2026-12-13T10:00:00Z"}`, ""},
+		// Format written by api-python (app/events.py): microseconds and a "Z" suffix.
+		{"valid as sent by api-python", `{"type":"LoginSucceeded","occurred_at":"2026-12-13T10:00:00.123456Z"}`, ""},
 		{"valid with offset and whitespace", " {\"type\":\"OrderCreated\",\"occurred_at\":\"2026-12-13T10:00:00+01:00\"}\n", ""},
 		{"empty", ``, events.ReasonInvalidJSON},
 		{"malformed", `{"type":`, events.ReasonInvalidJSON},
