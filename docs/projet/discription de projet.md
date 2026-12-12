@@ -1,7 +1,7 @@
 # SecureShop Platform — Description du projet
 
 > Projet fil rouge de la formation **DevOps & Cybersécurité** (niveau intermédiaire).
-> Version 1.5 — 10/12/2026 (revue de cohérence)
+> Version 1.6 — 12/12/2026 (offre gratuite, ADR-23)
 
 ---
 
@@ -51,7 +51,7 @@ Les élèves forment la **squad Phoenix**, mandatée par la direction des systè
 | 8 | Attaquer et défendre (Red/Blue Team) | Rapport de vulnérabilités + correctifs |
 | 9 | Protéger une application avec un CDN et un WAF, et verrouiller l'origine | Règles Cloudflare versionnées en Terraform, origine inaccessible en direct |
 | 10 | Accélérer une API avec un cache Redis sécurisé | Cache-aside testé (réussite, expiration, invalidation), fonctionnement dégradé sans Redis |
-| 11 | Gérer les identités d'entreprise : annuaire central fédéré à AWS, groupes, MFA, accès privilégiés, cycle de vie | SSO et SCIM fonctionnels, matrice de droits testée, scénarios d'arrivée, de mobilité et de départ rejoués |
+| 11 | Gérer les identités d'entreprise : annuaire central fédéré à AWS, groupes, MFA, accès privilégiés, cycle de vie | SSO SAML vers les rôles IAM fonctionnel, matrice de droits testée, MFA, scénarios d'arrivée, de mobilité et de départ rejoués |
 | 12 (bonus) | Automatiser le cycle de vie des identités et les revues d'accès avec une plateforme de gouvernance (midPoint) | Arrivée, mobilité et départ pilotés par un fichier RH, campagne de revue d'accès documentée |
 
 ## 4. Périmètre fonctionnel de l'application
@@ -97,18 +97,18 @@ Un frontend Next.js peut être fourni **déjà écrit** (catalogue + login). Les
 
 | Domaine | Technologies |
 |---|---|
-| Cloud | AWS : Organizations, VPC, EC2, RDS, S3, ECR, IAM Identity Center, CloudTrail, CloudWatch, EKS (ou k3s sur EC2) |
-| Identité | Microsoft Entra ID (tenant gratuit pour les utilisateurs, les groupes et le SSO ; l'affectation de groupes à l'application AWS, l'accès conditionnel et PIM exigent P1 ou P2 : essai P2 de 30 jours activé au début du module M0), fédération SAML et provisioning SCIM vers AWS IAM Identity Center, provider Terraform `azuread` ; en option, midPoint (plateforme open source de gouvernance des identités) pour piloter le cycle de vie depuis un fichier RH |
+| Cloud | AWS, un seul compte sur l'offre gratuite « Free plan » : VPC, EC2 (k3s sur EC2), S3, IAM (fournisseur SAML, rôles fédérés), Systems Manager (Session Manager, Parameter Store), CloudTrail, CloudWatch, EventBridge Scheduler, AWS Budgets ; RDS en option, désactivé par défaut |
+| Identité | Microsoft Entra ID (tenant gratuit de l'abonnement Azure gratuit pour les utilisateurs, les groupes, le SSO et le MFA par *security defaults* ; l'affectation de groupes à l'application AWS, l'accès conditionnel et PIM exigent P1 ou P2 : essai P2 de 30 jours, optionnel, activé au début du module M0 ; sans lui, les rôles s'affectent par utilisateur), fédération SAML directe vers des rôles IAM du compte (application « AWS Single-Account Access »), provider Terraform `azuread` ; en option, midPoint (plateforme open source de gouvernance des identités) pour piloter le cycle de vie depuis un fichier RH |
 | Poste de travail | Git, AWS CLI, Azure CLI (connexion à Entra ID), Terraform, Ansible, kubectl, client SSH (aucune VM ni cluster local) |
 | Système | Linux (Debian/Ubuntu LTS), systemd, nftables/ufw, SSH, cron |
-| IaC | Terraform (modules, backend S3 avec verrouillage) |
+| IaC | Terraform (modules, backend S3 avec verrouillage natif `use_lockfile`) |
 | Configuration | Ansible (rôles, Molecule, ansible-lint) |
-| Edge, CDN et WAF | Cloudflare (DNS proxifié, CDN, WAF, rate limiting), configuré avec le provider Terraform Cloudflare |
+| Edge, CDN et WAF | Cloudflare (DNS proxifié, CDN, WAF, rate limiting), configuré avec le provider Terraform Cloudflare, si un domaine est disponible |
 | Reverse proxy | Nginx (edge) et Traefik (ingress du cluster) |
 | Cache | Redis en conteneur, déployé dans Kubernetes |
 | Applications | Python 3 (FastAPI, SQLAlchemy, Pydantic), Go (net/http, prometheus client) |
-| Conteneurs | Docker (multi-stage, non-root), registre ECR |
-| Orchestration | Kubernetes, Kustomize ou Helm |
+| Conteneurs | Docker (multi-stage, non-root), registre GitHub Container Registry (GHCR), images référencées par digest |
+| Orchestration | Kubernetes (k3s sur EC2, k3d dans le CI), Kustomize ou Helm |
 | CI/CD | GitHub Actions |
 | Observabilité | Prometheus, Grafana, CloudWatch Logs |
 
@@ -127,7 +127,7 @@ Un frontend Next.js peut être fourni **déjà écrit** (catalogue + login). Les
 | Kubernetes | kube-bench, kubeconform, Kyverno ou OPA/Conftest, (option) Falco |
 | Application | OWASP ZAP baseline, nmap |
 | Hôte | fail2ban, auditd, unattended-upgrades |
-| Edge et WAF | Cloudflare WAF (domaine réel), Nginx + ModSecurity ou Coraza avec OWASP CRS (lab) |
+| Edge et WAF | Cloudflare WAF (domaine réel, si disponible), Nginx + ModSecurity ou Coraza avec OWASP CRS (lab) |
 | Cache | Scénarios de cache poisoning et de web cache deception (lab) |
 | Identité | Journaux de connexion Entra ID, CloudTrail, rapport d'identifiants IAM, revues d'accès |
 
@@ -138,7 +138,7 @@ Un frontend Next.js peut être fourni **déjà écrit** (catalogue + login). Les
 | Unitaire | pytest + coverage, `go test` |
 | IaC | `terraform validate`, `terraform test` (ou Terratest) |
 | Ansible | Molecule + testinfra |
-| Kubernetes | kubeconform, tests de NetworkPolicy, `kubectl rollout status` |
+| Kubernetes | kubeconform, tests de NetworkPolicy, `kubectl rollout status`, cluster k3d éphémère dans le CI |
 | Intégration / smoke | scripts pytest ou curl, tests de bout en bout |
 | Charge | k6 ou Locust |
 | Sécurité dynamique | OWASP ZAP baseline, nmap |
@@ -149,63 +149,69 @@ Un frontend Next.js peut être fourni **déjà écrit** (catalogue + login). Les
 Le détail complet (schémas, UML, design système) se trouve dans `architecture.html`.
 
 ```
-Internet → Cloudflare (DNS, CDN, WAF) → Nginx edge (EC2, durci) → Traefik → api-python → PostgreSQL (RDS)
+Internet → Cloudflare (DNS, CDN, WAF) → Nginx edge (EC2, durci) → Traefik → api-python → PostgreSQL (conteneur)
                                                                                 ├──→ Redis (cache, conteneur)
                                                                                 └──→ collector-go → /metrics → Prometheus
-Bastion SSH (subnet public) → administration de l'edge et du cluster
+Bastion (subnet public, sert aussi d'instance NAT) → administration de l'edge et du cluster, en secours de Session Manager
 
-Identité : Microsoft Entra ID → SAML + SCIM → AWS IAM Identity Center → permission sets par compte (AWS Organizations : OU Security, Lab, Dev)
+Cloudflare : seulement si un domaine est disponible ; sinon, l'edge n'est joignable que depuis l'IP d'administration
+Identité : Microsoft Entra ID → SAML (« AWS Single-Account Access ») → rôles IAM du compte, bornés par une permission boundary
 ```
 
-Réseau : VPC `10.20.0.0/16`, 2 subnets publics, 2 subnets privés « app », 2 subnets privés « data ». La base de données n'est jamais exposée à Internet.
+Réseau, même topologie pour `lab` (`10.30.0.0/16`) et `dev` (`10.20.0.0/16`) : 2 subnets publics, 2 subnets privés « app », 2 subnets privés « data », sur deux zones ; les instances sont dans une seule zone. Aucune NAT Gateway : le bastion (t3.micro) sert d'instance NAT pour les subnets privés. Le cluster k3s (1 serveur et 1 agent en t3.small) est en subnet privé « app », sans IPv4 publique. La base de données n'est jamais exposée à Internet.
 
-L'origine (Nginx) n'accepte que le trafic de Cloudflare : security group limité aux plages IP de Cloudflare et Authenticated Origin Pulls. Redis est un conteneur du cluster, joignable uniquement par l'API (ClusterIP et NetworkPolicy).
+Si un domaine existe, l'origine (Nginx) de `dev` n'accepte que le trafic de Cloudflare : security group limité aux plages IP de Cloudflare et Authenticated Origin Pulls. Sans domaine, `sg-edge` est limité à l'IP d'administration, comme dans le lab. Redis est un conteneur du cluster, joignable uniquement par l'API (ClusterIP et NetworkPolicy).
 
-Les images sont publiées une seule fois dans ECR (compte `dev`) et lues par le cluster du lab grâce à une politique de dépôt. Les dépôts ECR ont leur propre état Terraform et survivent à la destruction de `dev` en fin de séance. Le CI déploie dans un lab éphémère qui lui est propre (état Terraform séparé), puis dans `dev`, en atteignant l'API du cluster par Session Manager.
+Les images sont publiées une seule fois dans GitHub Container Registry (GHCR) : publiques, taguées par le SHA du commit et référencées par digest dans les overlays Kustomize. Le cluster les tire sans identifiant. Le CI déploie dans un cluster k3d éphémère, créé dans le runner GitHub Actions, pour les smoke tests, les tests de NetworkPolicy et ZAP baseline : aucun de ces tests ne vise AWS. La promotion vers `dev` passe par un rôle OIDC et atteint l'API du cluster par Session Manager ; le formateur déploie dans le lab de la même façon.
 
-**Limites assumées de l'architecture de formation :** un seul edge, une seule NAT et un seul serveur k3s sont des points uniques de défaillance. Ils sont acceptables pour la formation, mais ne garantissent pas l'objectif de disponibilité de 99,5 % du scénario. En production : edge dans un groupe Auto Scaling sur deux zones (ou ALB), une NAT par zone, trois serveurs k3s ou EKS, RDS Multi-AZ.
+**Limites assumées de l'architecture de formation :** un seul edge, un seul bastion qui sert aussi d'instance NAT, un seul serveur k3s et PostgreSQL en conteneur sont des points uniques de défaillance. Ils sont acceptables pour la formation, mais ne garantissent pas l'objectif de disponibilité de 99,5 % du scénario. `lab` et `dev` partagent un seul compte AWS : leur isolation repose sur deux VPC sans route entre eux, deux états Terraform, le tag `env` et des droits IAM cloisonnés par ce tag ; elle est plus faible qu'avec deux comptes. Variante de production, présentée au comité et non déployée : AWS Organizations avec un compte par environnement, IAM Identity Center avec SCIM, edge dans un groupe Auto Scaling sur deux zones (ou ALB), une NAT Gateway par zone, trois serveurs k3s ou EKS, RDS Multi-AZ, ECR.
 
-Les humains ne se connectent à AWS que par le SSO d'entreprise (Entra ID, MFA) : pas d'utilisateur IAM local, pas de clé d'accès longue durée. Les droits sont accordés à des groupes (permission sets) par compte.
+Les humains ne se connectent à AWS que par le SSO d'entreprise (Entra ID, MFA), par une fédération SAML directe vers des rôles IAM : pas d'utilisateur IAM local, pas de clé d'accès longue durée. Chaque groupe Entra ID correspond à un rôle IAM ; la session porte le nom de la personne, ce qui garde la traçabilité dans CloudTrail. Une politique de garde-fous, attachée comme permission boundary à chaque rôle, limite la région, protège CloudTrail et interdit les services hors offre gratuite.
 
 ## 9. Environnements : `lab` (sandbox AWS) et `dev`
 
-Tout s'exécute sur AWS : aucune VM, aucun cluster ni émulateur n'est installé sur le poste des élèves. Le poste ne contient que les outils (Git, AWS CLI, Terraform, Ansible, kubectl, client SSH).
+Tout s'exécute sur AWS, dans un seul compte sur l'offre gratuite, sauf le cluster éphémère du CI, qui tourne dans le runner GitHub Actions : aucune VM, aucun cluster ni émulateur n'est installé sur le poste des élèves. Le poste ne contient que les outils (Git, AWS CLI, Terraform, Ansible, kubectl, client SSH).
 
 | | `lab` (sandbox) | `dev` |
 |---|---|---|
 | Rôle | Tests de charge, scans, attaques, finale Red/Blue | Déploiement de référence, validation fonctionnelle |
 | Réseau | VPC `10.30.0.0/16`, aucun peering ni route vers `dev` | VPC `10.20.0.0/16` |
-| Edge | EC2 Nginx avec ModSecurity ou Coraza (OWASP CRS) et `proxy_cache` pour reproduire le WAF et le CDN | EC2 Nginx derrière Cloudflare |
-| Cloudflare | Non (accès direct à l'edge depuis l'IP d'administration) | Oui (DNS proxifié, CDN, WAF) |
-| Cluster | k3s sur EC2 | k3s sur EC2 ou EKS |
-| Base de données | PostgreSQL en conteneur | RDS PostgreSQL |
+| Sortie Internet des subnets privés | Bastion t3.micro, qui sert d'instance NAT | Bastion t3.micro, qui sert d'instance NAT |
+| Edge | EC2 Nginx (t3.small) avec ModSecurity ou Coraza (OWASP CRS) et `proxy_cache` pour reproduire le WAF et le CDN | EC2 Nginx (t3.small) derrière Cloudflare si un domaine existe ; sinon, limité à l'IP d'administration |
+| Cloudflare | Non (accès direct à l'edge depuis l'IP d'administration) | Oui si un domaine existe (DNS proxifié, CDN, WAF) ; sinon non |
+| Cluster | k3s sur EC2 : 1 serveur et 1 agent t3.small en subnet privé | k3s sur EC2 : 1 serveur et 1 agent t3.small en subnet privé |
+| Base de données | PostgreSQL en conteneur | PostgreSQL en conteneur ; le module RDS reste dans le code, désactivé par défaut (`enable_rds = false`) |
 | Redis | Conteneur dans le cluster | Conteneur dans le cluster |
-| Cycle de vie | Créé à la demande, arrêt automatique le soir, détruit après usage | Détruit en fin de séance, sauf les dépôts ECR (état Terraform séparé) |
+| Cycle de vie | Créé à la demande, arrêt automatique le soir, détruit après chaque séance | Créé à la demande, arrêt automatique le soir, détruit après chaque séance ; données PostgreSQL rechargées depuis le jeu de données |
 | Tests autorisés | Tous, dans la limite de la politique AWS | Non intrusifs : `plan`, `apply`, smoke tests |
 
-**Règle du lab : tous les tests de charge, scans de vulnérabilités et attaques s'exécutent contre l'environnement `lab`, jamais contre `dev`, ni contre le domaine protégé par Cloudflare, ni contre une cible tierce.** La configuration Cloudflare se valide par `terraform validate`, `terraform plan` et revue de code ; son WAF et son CDN sont reproduits dans le lab par Nginx.
+**Règle du lab : tous les tests de charge, scans de vulnérabilités et attaques s'exécutent contre l'environnement `lab`, jamais contre `dev`, ni contre le domaine protégé par Cloudflare, ni contre une cible tierce.** La configuration Cloudflare se valide par `terraform validate`, `terraform plan` et revue de code ; sans domaine, par `terraform validate` et `terraform test` avec un provider simulé. Son WAF et son CDN sont reproduits dans le lab par Nginx.
 
-Les contrôles qui ne créent aucun serveur (lint, tests unitaires, scans statiques, Molecule avec conteneurs Docker, `terraform validate` et `terraform test` avec providers simulés) s'exécutent dans le CI.
+Les contrôles qui ne créent aucun serveur (lint, tests unitaires, scans statiques, Molecule avec conteneurs Docker, `terraform validate` et `terraform test` avec providers simulés) s'exécutent dans le CI. Le CI déploie aussi l'application dans un cluster k3d éphémère, créé dans le runner, pour les smoke tests, les tests de NetworkPolicy et ZAP baseline ; il ne crée aucune ressource AWS.
 
 **Politique de tests d'AWS.** AWS autorise les tests de sécurité des ressources de son propre compte, sans accord préalable, pour une liste de services permis (dont EC2). Sont interdits : le déni de service (réel ou simulé), la saturation de ports ou de protocoles et la saturation de requêtes, y compris sur une connexion ou une API. Les tests de brute force et de charge sont donc bornés : quelques tentatives pour vérifier fail2ban ou le rate limiting, et une charge réaliste, jamais une saturation. La politique en vigueur est à vérifier avant chaque session.
 
 ### Maîtrise des coûts AWS
 
-- Un compte AWS `lab` et un compte `dev` par binôme, créés dans l'AWS Organization du formateur (OU `Lab` et `Dev`), avec tags `owner`, `project` et `env`. Les comptes sont réutilisés d'une session à l'autre après nettoyage : AWS limite le nombre de comptes (10 par défaut) et le nombre de fermetures par période de 30 jours.
-- AWS Budgets avec alertes à 50 % et 80 %.
-- Arrêt automatique des instances le soir (EventBridge Scheduler) et `terraform destroy` du `lab` après chaque séance.
-- Petits types d'instances (t3.micro pour le bastion, t3.small pour l'edge, t3.medium pour k3s) ; le control plane EKS est facturé à l'heure, k3s est l'option économique.
-- Pas de NAT Gateway dans le lab (instances en subnet public avec groupes de sécurité restrictifs) ; une seule NAT, ou une NAT instance, dans `dev`.
-- Les adresses IPv4 publiques sont facturées : n'en attribuer qu'aux instances qui en ont besoin.
-- Estimer le coût avec le calculateur de prix AWS avant chaque séance.
+Décision de référence : `../adr/ADR-23-offre-gratuite.md`.
+
+- Un seul compte AWS sur l'offre gratuite « Free plan » par binôme, région `us-east-1` (la moins chère) : 100 $ de crédits à l'ouverture, jusqu'à 100 $ de plus par les activités guidées, valables 6 mois. Aucune facture n'est possible : le compte se ferme quand les crédits sont épuisés ou au bout de 6 mois. Les preuves d'audit sont exportées avant sa fermeture. Tags `owner`, `project` et `env` sur toute ressource.
+- Ne jamais activer AWS Organizations, AWS Control Tower, une offre AWS Marketplace, une réservation ou un Savings Plan : chacune de ces actions fait passer le compte en offre payante.
+- Ordre de grandeur : environ 0,09 $ par heure pour un environnement démarré (bastion t3.micro, edge t3.small, deux nœuds k3s t3.small, deux IPv4 publiques, volumes EBS). 30 séances de 8 heures sur `lab`, avec `dev` démarré pendant la moitié d'entre elles, coûtent environ 33 $ : les 100 $ de crédits initiaux suffisent. Vérifier les tarifs avec le calculateur de prix AWS avant chaque séance.
+- Types d'instance éligibles au Free plan uniquement : t3.micro pour le bastion, t3.small pour l'edge et les nœuds k3s.
+- Aucune NAT Gateway (le bastion sert d'instance NAT), pas d'EKS, pas de RDS par défaut, pas de répartiteur de charge.
+- Deux IPv4 publiques par environnement (bastion et edge), aucune adresse Elastic IP non attachée.
+- Volumes EBS gp3 chiffrés avec la clé gérée par AWS, aucune clé KMS gérée par le client ; secrets dans SSM Parameter Store (niveau standard) plutôt que Secrets Manager.
+- Arrêt automatique des instances le soir (EventBridge Scheduler) et `terraform destroy` de `lab` et de `dev` après chaque séance.
+- AWS Budgets avec alertes à 50 % et 80 % d'un budget mensuel de 20 $, solde des crédits sur la page « Free Tier » de la console, alertes de l'offre gratuite activées.
 
 ## 10. Structure du dépôt
 
 ```
 secureshop/
 ├── infra/terraform/
-│   ├── modules/{network,compute,data,registry,k8s,iam,cloudflare}/
-│   └── envs/{lab,dev,registry}/   # registry : dépôts ECR du compte dev, état séparé et permanent
+│   ├── modules/{network,compute,data,k8s,iam,cloudflare}/
+│   └── envs/{lab,dev}/            # un état Terraform chacun
 ├── ansible/
 │   ├── inventories/
 │   ├── roles/{hardening,nginx,fail2ban,auditd}/
@@ -224,53 +230,54 @@ secureshop/
 └── docs/                  # runbooks, ADR, identité, rapport Red/Blue
 ```
 
-Le code d'identité vit dans un dépôt partagé distinct, `secureshop-identity`, appliqué par le formateur : il agit sur le tenant Entra ID et sur le compte de gestion AWS, auxquels les binômes n'ont pas accès.
+Le code d'identité vit dans un dépôt partagé distinct, `secureshop-identity`, appliqué par le formateur : il agit sur le tenant Entra ID et sur la partie IAM du compte AWS, que les binômes ne modifient pas directement.
 
 ```
 secureshop-identity/
-├── entra/       # utilisateurs et groupes
-├── aws-sso/     # permission sets et affectations
-└── midpoint/    # module optionnel M7
+├── entra/       # utilisateurs, groupes, application SAML et rôles applicatifs
+├── aws-iam/     # fournisseur SAML, rôles IAM, garde-fous, CloudTrail, budgets, bucket d'état
+└── midpoint/    # module optionnel M7 (Docker Compose sur le poste du formateur)
 ```
 
 ## 11. Modules et livrables
 
 | Module | Thème | Livrable principal |
 |---|---|---|
-| M0 | Identité et accès | Landing zone AWS, tenant Entra ID, SSO et SCIM vers AWS, matrice de droits, MFA et accès privilégié, scénarios arrivée/mobilité/départ |
+| M0 | Identité et accès | Socle du compte AWS sur l'offre gratuite (état Terraform, CloudTrail, garde-fous), tenant Entra ID, SSO SAML vers les rôles IAM, matrice de droits, MFA et accès privilégié, scénarios arrivée/mobilité/départ |
 | M1 | Fondations Linux et Git | Serveur durci à la main + runbook |
-| M2 | Terraform | VPC, bastion, SG, IAM, état distant, configuration Cloudflare (DNS, WAF, cache) ; Checkov au vert |
-| M3 | Ansible + Nginx | Rôles idempotents testés avec Molecule ; Nginx verrouillé sur Cloudflare avec WAF (ModSecurity) sur l'edge du lab ; Lynis avant/après |
+| M2 | Terraform | VPC, bastion (instance NAT), SG, IAM, cluster k3s, état distant, configuration Cloudflare (DNS, WAF, cache) si un domaine existe ; Checkov au vert |
+| M3 | Ansible + Nginx | Rôles idempotents testés avec Molecule ; Nginx verrouillé sur Cloudflare (si un domaine existe) avec WAF (ModSecurity) sur l'edge du lab ; Lynis avant/après |
 | M4 | Applications Python et Go | Deux images Docker sans CVE critique, tests verts, cache Redis dans l'API |
 | M5 | Kubernetes | Manifests/chart, Traefik, Redis, NetworkPolicies, RBAC, HPA |
 | M6 | CI/CD et finale Red/Blue | Pipeline complet + rapport de vulnérabilités et correctifs |
 | M7 (optionnel) | Gouvernance des identités (midPoint) | Fichier RH source de vérité, cycle de vie automatisé vers Entra ID, campagne de revue d'accès |
 
-Durée : **30 jours calendaires** (4 sprints d'une semaine, puis une clôture), alignés sur l'essai Entra ID P2 à activer le J1. Tous les P0 sont engagés ; les P1 sont réalisés selon la capacité du binôme. Le plan détaillé (sprints, chemin critique, prérequis du formateur) est au début de `ticket.md`. Le module M7 (midPoint) est présenté en démonstration par le formateur.
+Durée : **30 jours calendaires** (4 sprints d'une semaine, puis une clôture), alignés sur l'essai Entra ID P2, optionnel, à activer le J1. Tous les P0 sont engagés ; les P1 sont réalisés selon la capacité du binôme. Le plan détaillé (sprints, chemin critique, prérequis du formateur) est au début de `ticket.md`. Le module M7 (midPoint) est présenté en démonstration par le formateur.
 
 ## 12. Exigences de sécurité (baseline)
 
 - SSH : clés uniquement, root désactivé, port d'administration filtré.
 - Aucun secret en clair dans le dépôt (gitleaks bloquant).
-- Security groups en moindre privilège ; RDS en subnet privé et chiffré.
+- Security groups en moindre privilège ; PostgreSQL en subnet privé, sur un volume EBS chiffré, jamais exposé à Internet (RDS, s'il est activé : subnet privé « data » et chiffrement).
+- Bastion : il sert aussi d'instance NAT, donc sa compromission donne la sortie Internet du cluster ; il est durci en priorité et filtré à l'IP d'administration.
 - Nginx : TLS 1.2+, HSTS, `X-Content-Type-Options`, `X-Frame-Options`, CSP, rate limiting.
 - Conteneurs : utilisateur non-root, système de fichiers en lecture seule quand possible, pas de `latest`.
 - Kubernetes : namespace dédié, Pod Security `restricted`, NetworkPolicy `default-deny`, `ServiceAccount` dédié par service.
 - Mots de passe hachés (argon2 ou bcrypt), JWT à durée courte, révocation par `token_version` en base (jamais dans un cache évinçable), message d'erreur de connexion identique pour tous les échecs.
-- Cloudflare : TLS « Full (strict) » avec certificat Cloudflare Origin CA sur l'edge, WAF activé (Free Managed Ruleset sur le plan gratuit), rate limiting sur la connexion, origine accessible uniquement depuis les IP Cloudflare.
+- Cloudflare, si un domaine existe : TLS « Full (strict) » avec certificat Cloudflare Origin CA sur l'edge, WAF activé (Free Managed Ruleset sur le plan gratuit), rate limiting sur la connexion, origine accessible uniquement depuis les IP Cloudflare. Sans domaine, l'edge de `dev` n'est accessible que depuis l'IP d'administration.
 - Redis : ACL et mot de passe en Secret, service ClusterIP, NetworkPolicy, aucune donnée sensible mise en cache.
-- Identité : accès humains uniquement par SSO avec MFA ; aucun utilisateur IAM local ni clé d'accès longue durée ; groupes plats ; comptes d'urgence protégés et surveillés ; accès d'administration limité dans le temps ; revues d'accès documentées.
+- Identité : accès humains uniquement par SSO SAML avec MFA vers des rôles IAM fédérés ; aucun utilisateur IAM local ni clé d'accès longue durée ; groupes plats ; garde-fous par permission boundary sur chaque rôle fédéré et sur le rôle du CI (région, CloudTrail, utilisateurs et clés IAM, services hors offre gratuite) ; utilisateur root traité comme compte d'urgence (MFA, aucune clé d'accès, alerte à chaque connexion) ; comptes d'urgence protégés et surveillés ; accès d'administration limité dans le temps (session d'une heure au plus) ; revues d'accès documentées.
 
 ## 13. Exigences de test (baseline)
 
 - Couverture unitaire ≥ 70 % sur l'API Python, tests Go sur les handlers.
 - Tests Molecule sur chaque rôle Ansible (converge, idempotence, verify).
 - `terraform validate` et `terraform test` en CI.
-- Smoke tests après chaque déploiement.
+- Smoke tests après chaque déploiement, y compris dans le cluster k3d éphémère du CI.
 - Un test de charge de référence (k6 ou Locust), exécuté sur le lab, avec une charge bornée.
 - Tests de cache : réussite, expiration, invalidation, indisponibilité de Redis, absence de mise en cache des réponses privées.
 - Tests WAF sur le lab : charges SQLi et XSS bloquées par ModSecurity/Coraza avec OWASP CRS.
-- Tests d'identité : matrice de droits vérifiée par script, jetons OIDC invalides refusés (émetteur, audience, expiration), scénario de départ rejoué.
+- Tests d'identité : connexion SSO SAML qui ouvre le bon rôle IAM, matrice de droits vérifiée par script (un rôle par groupe, refus des garde-fous), jetons OIDC invalides refusés (émetteur, audience, expiration), scénarios d'arrivée, de mobilité et de départ rejoués.
 
 ## 14. Charte éthique et légale
 
@@ -287,7 +294,7 @@ Durée : **30 jours calendaires** (4 sprints d'une semaine, puis une clôture), 
 | Infrastructure as Code | 15 % | Modularité, reproductibilité, sécurité des ressources |
 | Automatisation | 15 % | Idempotence, tests Molecule, lisibilité des rôles |
 | Sécurité | 25 % | Durcissement, scans intégrés, correctifs de la finale |
-| Identité et accès | 10 % | SSO et SCIM, matrice de droits, MFA, scénarios de cycle de vie |
+| Identité et accès | 10 % | SSO SAML vers les rôles IAM, matrice de droits, MFA, scénarios de cycle de vie |
 | Tests et qualité | 15 % | Couverture, pipeline, smoke tests |
 | Documentation | 10 % | Runbooks, ADR, README |
 | Finale Red/Blue | 10 % | Qualité du rapport, pertinence des correctifs |
@@ -300,9 +307,9 @@ Le module M7 (midPoint) est optionnel : il peut compléter l'axe « Identité et
 - Notions de réseau (IP, ports, DNS, TCP/HTTP).
 - Notions de programmation (Python de préférence).
 - Notions de Docker.
-- Un compte `lab` et un compte `dev` AWS par binôme (fournis par le formateur dans son organisation), un compte dans le tenant Microsoft Entra ID du formateur (invitation), et un poste avec Git, AWS CLI, Azure CLI, Terraform, Ansible (sous Windows via WSL2), kubectl et un client SSH.
-- Pour le formateur : un tenant Microsoft Entra ID (l'abonnement Azure gratuit suffit), une AWS Organization et l'essai Entra ID P2 (30 jours, non renouvelable) à activer au début du module M0 ; au-delà, quelques licences Entra ID P1 ou la configuration de repli du ticket ID-003. Quota AWS Organizations : 10 comptes par défaut, à relever avant la formation (2 comptes par binôme, plus `audit-logs` et `platform`). Pour le module optionnel M7, une instance EC2 dédiée dans un compte `platform` (outils partagés).
-- Un domaine géré dans Cloudflare (fourni par le formateur ou personnel) pour le module Cloudflare ; sans domaine, ce module s'arrête à `terraform validate` et à la revue de code.
+- Un compte AWS sur l'offre gratuite « Free plan » par binôme, qui contient `lab` et `dev`, un compte dans le tenant Microsoft Entra ID du formateur (invitation), et un poste avec Git, AWS CLI, Azure CLI, Terraform, Ansible (sous Windows via WSL2), kubectl et un client SSH.
+- Pour le formateur : un tenant Microsoft Entra ID (l'abonnement Azure gratuit suffit) et, en option, l'essai Entra ID P2 (30 jours, non renouvelable) à activer au début du module M0 ; sans lui ou au-delà, quelques licences Entra ID P1 ou la configuration de repli du ticket ID-003 (affectation des rôles par utilisateur, *security defaults*, élévation manuelle). Aucune AWS Organization, donc aucun quota de comptes à relever. Pour le module optionnel M7, Docker Compose sur le poste du formateur.
+- Un domaine géré dans Cloudflare (payant, fourni par le formateur ou personnel) pour le module Cloudflare ; sans domaine, ce module s'arrête à `terraform validate`, à `terraform test` avec un provider simulé et à la revue de code, et `dev` n'a pas de Cloudflare.
 
 ## 17. Glossaire
 
@@ -314,11 +321,14 @@ Le module M7 (midPoint) est optionnel : il peut compléter l'axe « Identité et
 | ADR | Architecture Decision Record : trace d'une décision d'architecture |
 | SSO | Single Sign-On : une seule connexion pour accéder à plusieurs services |
 | SAML | Protocole de fédération d'identité utilisé pour la connexion SSO à AWS |
-| SCIM | Protocole de synchronisation automatique des utilisateurs et des groupes entre l'annuaire et un service |
+| Rôle IAM fédéré | Rôle AWS qu'une personne authentifiée par Entra ID endosse par SAML, sans utilisateur IAM ni clé permanente |
+| Permission boundary | Politique IAM qui fixe le maximum des droits d'un rôle ; elle sert de garde-fou dans le compte unique |
 | MFA | Authentification multifacteur |
 | PIM | Privileged Identity Management : accès d'administration accordé temporairement, sur demande justifiée |
-| SCP | Service Control Policy : garde-fou AWS Organizations qui limite ce que les comptes peuvent faire |
-| Permission set | Ensemble de droits AWS accordé à un groupe sur un compte (IAM Identity Center) |
+| Free plan | Offre gratuite d'AWS : crédits valables 6 mois, aucune facture possible, compte fermé à leur épuisement |
+| Instance NAT | Instance EC2 qui donne la sortie Internet aux subnets privés ; ici, le bastion, à la place d'une NAT Gateway payante |
+| GHCR | GitHub Container Registry : registre d'images de GitHub, gratuit pour un dépôt public |
+| k3d | k3s dans Docker : cluster éphémère créé dans le runner du CI |
 | IGA | Identity Governance and Administration : gestion du cycle de vie des identités, des rôles et des revues d'accès |
 | Certification | Campagne de revue d'accès : un responsable confirme ou retire chaque accès |
 | Red/Blue Team | Équipe qui attaque / équipe qui défend et corrige |

@@ -35,6 +35,8 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | GitHub CLI | Non relevé | 2.102.0 | Pull Requests |
 | ruff, Bandit, Semgrep | Non relevés | Absents | Qualité et sécurité du code Python |
 | golangci-lint, Hadolint | Non relevés | Absents | Lint Go et Dockerfiles |
+| k3d | Non relevé | Non relevé | Cluster éphémère dans le runner GitHub Actions (CI-003) ; version à épingler au ticket |
+| Outil de connexion SAML en ligne de commande (type saml2aws) | Non relevé | Non relevé | Connexion à AWS par Entra ID ; outil à choisir dans LAB-003 |
 
 ## Points d'attention
 
