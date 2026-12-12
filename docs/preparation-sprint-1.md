@@ -9,7 +9,7 @@ Mise à jour le 12/12/2026 selon l'[ADR-23](adr/ADR-23-offre-gratuite.md) : un s
 | # | Ticket | Points | Fichiers à créer | Tests lancés en local par l'agent | Ce que le formateur exécute |
 |---|---|---|---|---|---|
 | 1 | LAB-001 Dépôt et branches | 2 | Voir la section 2 | pre-commit, secret factice bloqué | Création du dépôt GitHub, push, protection de `main` |
-| 2 | SEC-001 Modèle de menaces (version initiale) | 3 | `docs/security/threat-model.md` | Relecture : au moins 8 menaces, chacune avec sa contre-mesure et sa vérification | Validation dans le rôle du RSSI |
+| 2 | SEC-001 Modèle de menaces (version initiale, livrée le 13/12/2026) | 3 | [`docs/security/threat-model.md`](security/threat-model.md) | Relecture : au moins 8 menaces, chacune avec sa contre-mesure et sa vérification | Validation dans le rôle du RSSI |
 | 3 | APP-001 API : authentification | 5 | `apps/api-python/` : `pyproject.toml`, `app/` (configuration, modèle `User`, schémas, sécurité, routes), `tests/` | ruff, pytest sur PostgreSQL en conteneur, Bandit | Revue de la Pull Request |
 | 4 | APP-004 Collecteur Go | 5 | `apps/collector-go/` : `go.mod`, `cmd/collector/`, `internal/` (handlers, métriques), tests | `go vet`, `go test -race`, govulncheck | Revue de la Pull Request |
 | — | *ID-001 Socle du compte AWS (formateur)* | *3* | *Dépôt `secureshop-identity`, `aws-iam/` : bucket d'état, CloudTrail, budgets, politique de garde-fous, si tu veux que l'agent les prépare* | *`terraform validate`* | *Tout, avant ID-002 : ouverture du compte sur l'offre gratuite, protection de l'utilisateur root, `apply`* |

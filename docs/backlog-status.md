@@ -62,7 +62,7 @@ Titres et dépendances mis à jour le 12/12/2026 selon l'[ADR-23](adr/ADR-23-off
 | CI-002 | Scans de sécurité bloquants | 3 | P0 | 5 | CI-001 | Binôme | à faire |
 | CI-003 | Build, publication sur GHCR et déploiement dans un cluster éphémère du CI | 4 | P0 | 5 | CI-002, K8S-002, K8S-003 | Binôme | à faire |
 | CI-004 | Promotion vers AWS dev | 4 | P1 | 3 | CI-003, ID-004, TF-006, TF-008 | Binôme | à faire |
-| SEC-001 | Modèle de menaces | 1 | P0 | 3 | LAB-001 | Binôme | à faire |
+| SEC-001 | Modèle de menaces | 1 | P0 | 3 | LAB-001 | Binôme | en cours (version 1 livrée, version 2 après SEC-002) |
 | SEC-002 | Attaque du lab d'un autre binôme (Red Team) | 4 | P0 | 8 | SEC-001, CI-003, K8S-004, ANS-003 | Binôme | à faire |
 | SEC-003 | Correction des failles (Blue Team) et rapport | 4 | P0 | 4 | SEC-002 | Binôme | à faire |
 | SEC-004 | Tests WAF, cache et origine sur le lab | 4 | P1 | 3 | ANS-007, APP-008, K8S-008 | Binôme | à faire |
