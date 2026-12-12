@@ -72,5 +72,6 @@ reports/
 Thumbs.db
 *.stackdump
 
-# Réglages locaux de Claude Code
+# Réglages locaux et copies de travail de Claude Code
 .claude/settings.local.json
+.claude/worktrees/
