@@ -10,6 +10,7 @@ Solution de référence du projet fil rouge d'une formation DevOps et cybersécu
 |---|---|
 | [ticket.md](docs/projet/ticket.md) | Tu commences un ticket : description, critères d'acceptation, dépendances |
 | [architecture.html](docs/projet/architecture.html) | Tu touches au réseau, aux flux, au cache, au modèle de données, ou tu cherches un ADR |
+| [ADR-23-offre-gratuite.md](docs/adr/ADR-23-offre-gratuite.md) | Tu touches à l'infrastructure, à l'identité AWS ou aux coûts |
 | [discription de projet.md](<docs/projet/discription de projet.md>) | Tu cherches une exigence de sécurité ou de test, ou une différence entre `lab` et `dev` |
 | [scenario entreprise.md](<docs/projet/scenario entreprise.md>) | Tu touches aux utilisateurs, aux groupes, aux droits ou aux indicateurs |
 | [revue technique.md](<docs/projet/revue technique.md>) | Avant tout choix technique : ces erreurs sont déjà corrigées, ne les réintroduis pas |
@@ -21,18 +22,20 @@ Solution de référence du projet fil rouge d'une formation DevOps et cybersécu
 
 ## 2. L'architecture en dix points
 
-Ces décisions ne changent que par un nouvel ADR approuvé par le formateur. Les numéros renvoient à la section 10 d'`architecture.html`.
+Ces décisions ne changent que par un nouvel ADR approuvé par le formateur. Les numéros renvoient à la section 10 d'`architecture.html` ; l'ADR-23 est dans `docs/adr/`.
 
 1. **Chaîne d'entrée :** Cloudflare → Nginx sur EC2 → Traefik → `api-python`. Traefik remplace ingress-nginx, retiré depuis mars 2026 (ADR-1, 8, 12).
-2. **Cluster :** k3s sur EC2 par défaut, EKS en option ; Kustomize avec les overlays `lab` et `dev` (ADR-2, 3).
-3. **Clouds :** toute l'application est sur AWS ; Azure ne sert qu'à Entra ID (ADR-13, 17).
-4. **Environnements isolés, un état Terraform chacun :** `dev` `10.20.0.0/16`, `lab` `10.30.0.0/16`, lab éphémère du CI `10.31.0.0/16` avec la clé d'état `lab-ci/<run>`. Le pipeline ne touche jamais l'état `lab` (ADR-4, 5, 20).
-5. **Le lab n'a ni Cloudflare, ni RDS, ni NAT :** PostgreSQL en conteneur ; ModSecurity ou Coraza avec OWASP CRS et `proxy_cache` reproduisent le WAF et le CDN ; une CA de test remplace le certificat client de Cloudflare (ADR-11).
-6. **Origine verrouillée sur `dev` :** `sg-edge` limité aux plages IP de Cloudflare, lues par Terraform, et Authenticated Origin Pulls (ADR-10).
+2. **Cluster :** k3s sur EC2 seulement, un serveur et un agent en t3.small, en subnet privé ; plus d'EKS. Kustomize avec les overlays `lab` et `dev` (ADR-2 modifié par l'ADR-23, ADR-3).
+3. **Clouds :** toute l'application est sur AWS, dans un seul compte sur l'offre gratuite (Free plan), région `eu-west-3` ; Azure ne sert qu'à Entra ID (ADR-13, 17, 23).
+4. **Environnements isolés dans ce compte, un état Terraform chacun :** `dev` `10.20.0.0/16`, `lab` `10.30.0.0/16`, sans peering ni route entre eux, cloisonnés par le tag `env`. Le CI ne crée rien sur AWS : il déploie dans un cluster k3d éphémère, dans le runner GitHub Actions (ADR-4, 5, 23).
+5. **Ni NAT Gateway ni RDS, dans `lab` comme dans `dev` :** le bastion sert d'instance NAT ; PostgreSQL tourne en conteneur, le module RDS existe mais reste désactivé. Le lab n'a pas de Cloudflare : ModSecurity ou Coraza avec OWASP CRS et `proxy_cache` reproduisent le WAF et le CDN ; une CA de test remplace le certificat client de Cloudflare (ADR-11, 23).
+6. **Origine verrouillée sur `dev`, si un domaine existe :** `sg-edge` limité aux plages IP de Cloudflare, lues par Terraform, et Authenticated Origin Pulls. Sans domaine, `dev` n'a pas de Cloudflare et `sg-edge` est limité à l'IP d'administration, comme dans le lab (ADR-10 modifié par l'ADR-23).
 7. **Redis en cache uniquement :** cache-aside, évinçable, et l'API fonctionne sans lui. La révocation des jetons passe par `users.token_version` en base, vérifié à chaque requête (ADR-9, 21).
-8. **Images :** ECR dans le compte `dev`, lu par le lab grâce à une politique de dépôt ; tags immuables par SHA de commit. L'état `registry` est permanent : il survit à la destruction de `dev` (ADR-22).
-9. **Identité :** humains par SSO Entra ID avec MFA, groupes plats, aucun utilisateur IAM ni clé longue durée ; administration de `dev` par élévation temporaire ; CI par OIDC (ADR-6, 14, 15, 16).
-10. **API du cluster :** joignable par le bastion ou par Session Manager, y compris pour le CI. IMDSv2 avec une limite de sauts à 1 sur les instances (ADR-20).
+8. **Images :** GHCR (`ghcr.io`), images publiques taguées par le SHA du commit et référencées par digest (`@sha256:…`) dans les overlays. Ni ECR ni état `registry` (ADR-23, qui remplace l'ADR-22).
+9. **Identité :** humains par fédération SAML d'Entra ID vers des rôles IAM du compte, avec MFA ; groupes plats, aucun utilisateur IAM ni clé longue durée ; garde-fous par la permission boundary `secureshop-guardrails` ; administration de `dev` par élévation temporaire sur le rôle `DevAdmin` ; CI par OIDC (ADR-6, 15, 23, qui remplace l'ADR-14 et une partie de l'ADR-16).
+10. **API du cluster :** jamais exposée ; joignable par le bastion ou par une redirection de port Session Manager, y compris pour la promotion vers `dev` (CI-004). IMDSv2 avec une limite de sauts à 1 sur les instances (ADR-23, qui remplace l'ADR-20 et garde son principe).
+
+**Offre gratuite :** n'active jamais AWS Organizations ni AWS Control Tower, qui feraient passer le compte en offre payante. N'utilise que des types d'instance éligibles au Free plan (ADR-23).
 
 ## 3. La structure du dépôt
 
@@ -41,8 +44,8 @@ Les dossiers sont créés par LAB-001 ; tant que ce ticket n'est pas fait, seul 
 ```
 secureshop/
 ├── infra/terraform/
-│   ├── modules/{network,compute,data,registry,k8s,iam,cloudflare}/   # modules réutilisables, testés
-│   └── envs/{lab,dev,registry}/      # instanciation des modules, un état chacun ; registry = ECR
+│   ├── modules/{network,compute,data,k8s,iam,cloudflare}/   # modules réutilisables, testés
+│   └── envs/{lab,dev}/               # instanciation des modules, un état chacun
 ├── ansible/
 │   ├── inventories/                  # lab et dev
 │   ├── roles/{hardening,nginx,fail2ban,auditd}/   # rôles idempotents
@@ -61,7 +64,7 @@ secureshop/
 └── docs/                             # runbooks, ADR, identité, rapports
 ```
 
-Le code d'identité (`entra/`, `aws-sso/`, `midpoint/`) va dans un dépôt distinct, `secureshop-identity`, que seul le formateur applique.
+Le code d'identité (`entra/`, `aws-iam/`, `midpoint/`) va dans un dépôt distinct, `secureshop-identity`, que seul le formateur applique.
 
 ## 4. Les commandes
 
@@ -155,6 +158,6 @@ Reprises de `ticket.md`.
 - **Tu n'exécutes aucun test, aucun scan et aucune requête vers les serveurs du projet.** Cela vaut pour le lab, `dev`, le domaine protégé par Cloudflare, le tenant Entra ID et toute cible tierce. Tout ce que tu exécutes toi-même tourne en local dans une sandbox : lint, tests unitaires, `terraform validate` et `terraform test` avec des providers simulés, Molecule avec des conteneurs Docker, conteneurs locaux.
 - **Tu ne lances jamais** `terraform apply`, `terraform destroy`, `ansible-playbook` sur un inventaire distant, `kubectl apply` sur un cluster distant, `aws`, `az` ou une commande de l'API Cloudflare qui modifie quelque chose. Tu prépares la commande exacte, tu expliques son effet, et c'est moi qui l'exécute.
 - **Aucun secret dans le dépôt :** ni clé, ni jeton, ni mot de passe, ni certificat privé, ni fichier `.tfstate`, ni `.env`. gitleaks doit rester vert. Si tu as besoin d'une valeur sensible, utilise une variable sensible, SSM Parameter Store ou un Secret Kubernetes, avec un exemple factice et marqué comme tel.
-- **Tu ne touches jamais au compte de gestion de l'AWS Organization, aux comptes d'urgence ni aux politiques d'accès conditionnel.** Les tickets ID-001 et ID-003 sont les miens : tu peux préparer leur code ou leur documentation, mais tu n'exécutes rien.
+- **Tu ne touches jamais à l'utilisateur root du compte AWS, qui sert de compte d'urgence, ni aux politiques d'accès conditionnel.** Les tickets ID-001 et ID-003 sont les miens : tu peux préparer leur code ou leur documentation, mais tu n'exécutes rien.
 - **Politique de tests :** les attaques et tests de charge se font uniquement sur le lab, par un humain, dans la limite des politiques de tests d'AWS et de Microsoft (pas de déni de service, pas de saturation).
 - **En cas de doute sur une action risquée ou irréversible, tu t'arrêtes et tu me demandes.**
