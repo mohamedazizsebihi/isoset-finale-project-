@@ -11,7 +11,7 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | Git | 2.34.1 | 2.44.0 | Rien | LAB-001 |
 | pre-commit | 4.6.2, installé le 11/12/2026 | Absent | Rien | LAB-001 |
 | gitleaks | 8.30.1, installé le 11/12/2026 (somme SHA-256 vérifiée) | Absent | Rien | LAB-001 |
-| Python | 3.10.12 | 3.12.0 | Choisir la version du projet (3.12 proposée) | APP-001 |
+| Python | 3.10.12 (système) ; 3.12.16 installé par uv le 13/12/2026 | 3.12.0 | Rien : uv fournit la version du projet | APP-001 |
 | Docker | Binaire Windows seulement | Client 29.5.3, moteur arrêté | Démarrer Docker Desktop et vérifier l'intégration avec Ubuntu | APP-001 (tests sur PostgreSQL) |
 | Go | Absent | Absent | Installer | APP-004 |
 | Terraform | 1.15.9 | Absent | Rien | ID-002 |
@@ -33,7 +33,9 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | GNU Make | 4.3 | Absent | `make lab-destroy` (TF-008) |
 | ansible-lint, Molecule | Absents | Non relevés | Rôles Ansible (ANS-001 et suivants) |
 | GitHub CLI | Non relevé | 2.102.0 | Pull Requests |
-| ruff, Bandit, Semgrep | Non relevés | Absents | Qualité et sécurité du code Python |
+| uv | 0.13.15, installé le 13/12/2026 dans `~/.local/bin` (somme SHA-256 vérifiée) | Absent | Python 3.12 et dépendances verrouillées de l'API (APP-001) |
+| ruff, Bandit | Installés par uv dans l'environnement du projet (versions de `uv.lock`) | Absents | Qualité et sécurité du code Python |
+| Semgrep | Absent | Absent | Analyse statique : à installer (demande au formateur) ou laisser au CI (CI-002) |
 | golangci-lint, Hadolint | Non relevés | Absents | Lint Go et Dockerfiles |
 | k3d | Non relevé | Non relevé | Cluster éphémère dans le runner GitHub Actions (CI-003) ; version à épingler au ticket |
 | Outil de connexion SAML en ligne de commande (type saml2aws) | Non relevé | Non relevé | Connexion à AWS par Entra ID ; outil à choisir dans LAB-003 |
@@ -56,3 +58,11 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | `actions/setup-python` | v7.1.0 (`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`) | `repo-checks.yml` | LAB-001 |
 | Python du workflow | 3.12 | `repo-checks.yml` | LAB-001 |
 | Runner GitHub | `ubuntu-24.04` | `repo-checks.yml` | LAB-001 |
+| Python de l'API | 3.12 (`.python-version`, CPython 3.12.16 fourni par uv) | `apps/api-python/` | APP-001 |
+| uv | 0.13.15 | Poste | APP-001 |
+| FastAPI, uvicorn | 0.168.0, 0.56.0 | `apps/api-python/pyproject.toml` et `uv.lock` (sommes de contrôle) | APP-001 |
+| SQLAlchemy, Alembic, psycopg | 2.1.10, 1.20.1, 3.3.10 | idem | APP-001 |
+| argon2-cffi, PyJWT, pydantic-settings, email-validator | 25.1.0, 2.15.1, 2.16.4, 2.4.0 | idem | APP-001 |
+| pytest, pytest-cov, httpx, testcontainers | 9.2.0, 7.1.0, 0.29.0, 4.15.0 | idem (groupe `dev`) | APP-001 |
+| ruff, Bandit | 0.17.7, 1.9.4 | idem (groupe `dev`) | APP-001 |
+| Image PostgreSQL des tests | `postgres:18.7-alpine3.25` | `apps/api-python/tests/conftest.py` | APP-001 |
