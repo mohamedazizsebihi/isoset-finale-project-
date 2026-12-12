@@ -58,7 +58,7 @@ Titres et dépendances mis à jour le 12/12/2026 selon l'[ADR-23](adr/ADR-23-off
 | K8S-006 | Autoscaling et observabilité | 4 | P1 | 5 | APP-003, APP-004, K8S-001 | Binôme | à faire |
 | K8S-007 | Audit du cluster et politiques d'admission | 4 | P1 | 3 | K8S-005 | Binôme | à faire |
 | K8S-008 | Redis en conteneur | 4 | P1 | 3 | K8S-002, K8S-004 | Binôme | à faire |
-| CI-001 | Pipeline de qualité et de tests | 2 | P0 | 5 | LAB-001 | Binôme | à faire |
+| CI-001 | Pipeline de qualité et de tests | 2 | P0 | 5 | LAB-001 | Binôme | en cours (workflow `ci` livré ; `quality-gate` à rendre obligatoire sur `main`) |
 | CI-002 | Scans de sécurité bloquants | 3 | P0 | 5 | CI-001 | Binôme | à faire |
 | CI-003 | Build, publication sur GHCR et déploiement dans un cluster éphémère du CI | 4 | P0 | 5 | CI-002, K8S-002, K8S-003 | Binôme | à faire |
 | CI-004 | Promotion vers AWS dev | 4 | P1 | 3 | CI-003, ID-004, TF-006, TF-008 | Binôme | à faire |

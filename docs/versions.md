@@ -56,3 +56,10 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | `actions/setup-python` | v7.1.0 (`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`) | `repo-checks.yml` | LAB-001 |
 | Python du workflow | 3.12 | `repo-checks.yml` | LAB-001 |
 | Runner GitHub | `ubuntu-24.04` | `repo-checks.yml` | LAB-001 |
+| `astral-sh/setup-uv` | v10.4.2 (`36300bab3f61b84e19f32b6bd26b7897f3c7e951`), uv 0.13.15 | `ci.yml` | CI-001 |
+| `actions/setup-go` | v7.1.0 (`d8cbb8045d7f43706b9177cceb36c1f91a6644d5`), Go 1.27.5 | `ci.yml` | CI-001 |
+| `golangci/golangci-lint-action` | v9.3.0 (`ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a`), golangci-lint v2.16.0 | `ci.yml` | CI-001 |
+| `hashicorp/setup-terraform` | v4.0.1 (`dfe3c3f87815947d99a8997f908cb6525fc44e9e`), Terraform 1.15.9 | `ci.yml` | CI-001 |
+| `terraform-linters/setup-tflint` | v6.3.2 (`6ffdbaa3be476b3431f7275c26966ef32ff60337`), tflint v0.66.0 | `ci.yml` | CI-001 |
+| ansible-core, ansible-lint, molecule, molecule-plugins | 2.22.1, 26.11.1, 26.12.0, 26.11.0 | `ci.yml` | CI-001 |
+| Image PostgreSQL du service de CI | `postgres:18.7-alpine3.25` | `ci.yml` | CI-001 |
