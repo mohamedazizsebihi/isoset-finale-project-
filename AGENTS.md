@@ -39,8 +39,6 @@ Ces décisions ne changent que par un nouvel ADR approuvé par le formateur. Les
 
 ## 3. La structure du dépôt
 
-Les dossiers sont créés par LAB-001 ; tant que ce ticket n'est pas fait, seul `docs/` existe.
-
 ```
 secureshop/
 ├── infra/terraform/
@@ -60,6 +58,7 @@ secureshop/
 │   └── overlays/{lab,dev}/           # différences par environnement
 ├── security/                         # configurations Checkov, Trivy, ZAP, politiques Kyverno
 ├── tests/{load,e2e,k8s}/             # charge, bout en bout, NetworkPolicies
+├── scripts/                          # scripts d'exploitation (check-lab.sh)
 ├── .github/workflows/                # pipelines
 └── docs/                             # runbooks, ADR, identité, rapports
 ```
@@ -69,6 +68,8 @@ Le code d'identité (`entra/`, `aws-iam/`, `midpoint/`) va dans un dépôt disti
 ## 4. Les commandes
 
 Lance les commandes depuis Ubuntu sous WSL2, à la racine du dépôt. Une commande ne sert qu'une fois son dossier créé ; si l'outil manque (voir `docs/versions.md`), demande avant de l'installer.
+
+Si ton shell tourne sous Windows, passe chaque commande par `wsl -d Ubuntu --exec bash -lc 'cd ~/secureshop && <commande>'`. Git pour Windows refuse le chemin `\\wsl.localhost\…` (« dubious ownership ») ; sans `--exec`, un premier shell développe les `$variables` avant `bash`, et elles arrivent vides.
 
 ### Tu peux les lancer (local uniquement)
 
