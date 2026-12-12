@@ -2,6 +2,8 @@
 
 Généré le 10/12/2026 à partir de [ticket.md](projet/ticket.md), qui reste la référence pour le contenu des tickets. Seule la colonne « Statut » se met à jour ici.
 
+Titres et dépendances mis à jour le 12/12/2026 selon l'[ADR-23](adr/ADR-23-offre-gratuite.md).
+
 **Statuts :** `à faire` · `en cours` · `à vérifier` (code prêt, preuves attendues du formateur) · `terminé` (chaque critère a sa preuve).
 
 **Repères :** 🔒 ticket du formateur (l'agent n'exécute rien) · ⭐ bonus midPoint, hors des 30 jours.
@@ -10,12 +12,12 @@ Généré le 10/12/2026 à partir de [ticket.md](projet/ticket.md), qui reste la
 |---|---|---|---|---|---|---|---|
 | LAB-001 | Mettre en place le dépôt Git et les règles de branches | 1 | P0 | 2 | — | Binôme | terminé |
 | LAB-002 | Construire le lab AWS et préparer le poste de travail | 1 | P0 | 5 | LAB-001, LAB-003, ID-004 | Binôme | à faire |
-| LAB-003 | Prendre en main les comptes AWS du binôme | 1 | P0 | 3 | ID-001, ID-003, ID-004 | Binôme | à faire |
+| LAB-003 | Prendre en main le compte AWS (offre gratuite) | 1 | P0 | 3 | ID-001, ID-003, ID-004 | Binôme | à faire |
 | LAB-004 | Clôture : destruction, nettoyage et révocation des accès | Clôture | P0 | 2 | DOC-003 | Binôme | à faire |
-| 🔒 ID-001 | Landing zone AWS : Organizations, comptes et garde-fous | Avant J1 | P0 | 3 | — | Formateur | à faire |
+| 🔒 ID-001 | Socle du compte AWS : offre gratuite, état Terraform, CloudTrail et garde-fous | Avant J1 | P0 | 3 | — | Formateur | à faire |
 | ID-002 | Tenant Entra ID : utilisateurs et groupes en Terraform | 1 | P0 | 5 | ID-001 | Binôme par Pull Request, appliqué par le formateur | à faire |
-| 🔒 ID-003 | Fédération SSO et provisioning SCIM vers AWS IAM Identity Center | J1 | P0 | 5 | ID-001, ID-002 | Formateur | à faire |
-| ID-004 | Permission sets, affectations et accès sans clé permanente | 1 | P0 | 5 | ID-003 | Binôme par Pull Request, appliqué par le formateur | à faire |
+| 🔒 ID-003 | Fédération SAML d'Entra ID vers les rôles IAM du compte | J1 | P0 | 5 | ID-001, ID-002 | Formateur | à faire |
+| ID-004 | Rôles IAM fédérés, garde-fous et accès sans clé permanente | 1 | P0 | 5 | ID-003 | Binôme par Pull Request, appliqué par le formateur | à faire |
 | ID-005 | MFA, accès conditionnel et accès privilégié temporaire | 2 | P1 | 5 | ID-003 | Formateur (accès conditionnel), binôme (PIM et tests) | à faire |
 | ID-006 | Cycle de vie des identités et revues d'accès | 2 | P1 | 3 | ID-004 | Binôme | à faire |
 | ID-007 | Kubernetes : connexion SSO (OIDC) et RBAC par groupes | 4 | P1 | 3 | ID-003, K8S-005 | Binôme | à faire |
@@ -28,8 +30,8 @@ Généré le 10/12/2026 à partir de [ticket.md](projet/ticket.md), qui reste la
 | TF-002 | Module réseau (VPC) | 2 | P0 | 5 | TF-001 | Binôme | à faire |
 | TF-003 | Security groups en moindre privilège | 2 | P0 | 3 | TF-002 | Binôme | à faire |
 | TF-004 | Module compute (bastion et edge) | 2 | P0 | 3 | TF-003 | Binôme | à faire |
-| TF-005 | Module données (RDS PostgreSQL) et ECR | 2 | P0 | 5 | TF-002, TF-003 | Binôme | à faire |
-| TF-006 | Cluster Kubernetes (EKS ou k3s) et tests IaC | 2 | P0 | 5 | TF-002, TF-003, TF-004 | Binôme | à faire |
+| TF-005 | Module données : PostgreSQL en conteneur et module RDS optionnel | 2 | P0 | 5 | TF-002, TF-003 | Binôme | à faire |
+| TF-006 | Cluster k3s sur EC2 et tests IaC | 2 | P0 | 5 | TF-002, TF-003, TF-004 | Binôme | à faire |
 | TF-007 | Module Cloudflare (DNS, TLS, WAF, cache) | 4 | P1 | 5 | TF-001, TF-003, TF-004 | Binôme | à faire |
 | TF-008 | Environnement lab : isolation, arrêt automatique et destruction | 2 | P0 | 5 | TF-002, TF-004, TF-006 | Binôme | à faire |
 | ANS-001 | Inventaire et playbook de base | 3 | P0 | 2 | LAB-002, TF-008 | Binôme | à faire |
@@ -58,8 +60,8 @@ Généré le 10/12/2026 à partir de [ticket.md](projet/ticket.md), qui reste la
 | K8S-008 | Redis en conteneur | 4 | P1 | 3 | K8S-002, K8S-004 | Binôme | à faire |
 | CI-001 | Pipeline de qualité et de tests | 2 | P0 | 5 | LAB-001 | Binôme | à faire |
 | CI-002 | Scans de sécurité bloquants | 3 | P0 | 5 | CI-001 | Binôme | à faire |
-| CI-003 | Build, publication et déploiement dans le lab | 4 | P0 | 5 | CI-002, TF-005, TF-008, K8S-002, K8S-003, ANS-004 | Binôme | à faire |
-| CI-004 | Promotion vers AWS dev | 4 | P1 | 3 | CI-003, TF-005, TF-006, TF-007 | Binôme | à faire |
+| CI-003 | Build, publication sur GHCR et déploiement dans un cluster éphémère du CI | 4 | P0 | 5 | CI-002, K8S-002, K8S-003 | Binôme | à faire |
+| CI-004 | Promotion vers AWS dev | 4 | P1 | 3 | CI-003, ID-004, TF-006, TF-008 | Binôme | à faire |
 | SEC-001 | Modèle de menaces | 1 | P0 | 3 | LAB-001 | Binôme | à faire |
 | SEC-002 | Attaque du lab d'un autre binôme (Red Team) | 4 | P0 | 8 | SEC-001, CI-003, K8S-004, ANS-003 | Binôme | à faire |
 | SEC-003 | Correction des failles (Blue Team) et rapport | 4 | P0 | 4 | SEC-002 | Binôme | à faire |

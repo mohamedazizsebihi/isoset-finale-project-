@@ -7,9 +7,9 @@ cd "$(git rev-parse --show-toplevel)"
 
 dirs=(
   infra/terraform/modules/network infra/terraform/modules/compute infra/terraform/modules/data
-  infra/terraform/modules/registry infra/terraform/modules/k8s infra/terraform/modules/iam
+  infra/terraform/modules/k8s infra/terraform/modules/iam
   infra/terraform/modules/cloudflare
-  infra/terraform/envs/lab infra/terraform/envs/dev infra/terraform/envs/registry
+  infra/terraform/envs/lab infra/terraform/envs/dev
   ansible/inventories ansible/playbooks ansible/molecule
   ansible/roles/hardening ansible/roles/nginx ansible/roles/fail2ban ansible/roles/auditd
   apps/api-python apps/collector-go apps/frontend-next

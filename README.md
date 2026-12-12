@@ -65,7 +65,7 @@ Les tests de charge, scans de vulnérabilités et attaques se font **uniquement 
 ## Structure du dépôt
 
 ```
-infra/terraform/   modules réutilisables et environnements (lab, dev, registry)
+infra/terraform/   modules réutilisables et environnements (lab, dev)
 ansible/           inventaires, rôles idempotents, playbooks, scénarios Molecule
 apps/              api-python (FastAPI), collector-go, frontend-next (optionnel)
 k8s/               manifestes communs et overlays lab et dev
@@ -75,4 +75,4 @@ scripts/           scripts de contrôle
 docs/              documentation, runbooks, ADR
 ```
 
-Le code d'identité (Entra ID, IAM Identity Center, midPoint) vit dans un dépôt distinct, `secureshop-identity`, appliqué par le formateur.
+Le code d'identité (Entra ID, rôles IAM fédérés par SAML, midPoint) vit dans un dépôt distinct, `secureshop-identity`, appliqué par le formateur.
