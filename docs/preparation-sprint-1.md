@@ -65,7 +65,7 @@ Les dix incohérences annoncées le 10/12/2026 sont corrigées (section 6 de `re
 ### A. Informations manquantes
 
 1. **GitHub :** réglé le 11/12/2026. Dépôt public `mohamedazizsebihi/isoset-finale-project-`, qui le reste.
-2. **Région AWS :** proposition `eu-west-3` (Paris), cohérente avec le RGPD. La SCP devra laisser passer les services globaux, qui utilisent `us-east-1`.
+2. **Région AWS :** réglé le 12/12/2026. `us-east-1` (Virginie du Nord), la région la moins chère, qui héberge aussi les services globaux. Le lab ne contient que des données fictives : le RGPD n'impose donc pas de région européenne. Repli européen à un prix proche : `eu-north-1` (Stockholm). La SCP d'ID-001 n'autorise que cette région.
 3. **Domaine Cloudflare :** lequel ? Sans domaine, TF-007 s'arrête à `terraform validate`.
 4. **Tenant Entra ID :** existe-t-il, et quel est son nom en `.onmicrosoft.com` ?
 5. **AWS Organization :** existe-t-elle ? Quels comptes sont déjà créés, et quel suffixe pour la solution de référence (proposition : `b00`) ?

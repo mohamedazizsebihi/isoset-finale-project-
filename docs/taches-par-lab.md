@@ -53,7 +53,7 @@ Les points du lab 0 incluent les tickets du formateur (ID-001, ID-003). Le total
 ### 🔒 ID-001 — Landing zone AWS · P0 · 3 pts · 🪪 Entra · avant J1
 
 - [ ] Créer l'AWS Organization et les OU `Security`, `Lab`, `Dev`, ainsi que les comptes `lab` et `dev` par binôme, `audit-logs` et `platform`
-- [ ] Poser les SCP : régions autorisées seulement, interdiction de désactiver CloudTrail
+- [ ] Poser les SCP : seule la région `us-east-1` autorisée (services globaux exceptés), interdiction d'arrêter ou de supprimer CloudTrail et de quitter l'organisation
 - [ ] Activer le CloudTrail d'organisation vers `audit-logs`, avec 12 mois de conservation
 - [ ] Créer AWS Budgets avec des alertes à 50 % et 80 % par compte
 - [ ] Créer les deux comptes d'urgence (« break-glass »), protégés et surveillés, hors du dépôt
