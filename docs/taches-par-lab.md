@@ -52,7 +52,7 @@ Les points du lab 0 incluent les tickets du formateur (ID-001, ID-003). Le total
 
 ### 🔒 ID-001 — Socle du compte AWS · P0 · 3 pts · 🪪 Entra · avant J1
 
-- [ ] Ouvrir un compte AWS sur l'offre gratuite (Free plan), région `eu-west-3` ; chaque binôme ouvre le sien. Ne jamais activer AWS Organizations ni Control Tower : le compte passerait en offre payante
+- [ ] Ouvrir un compte AWS sur l'offre gratuite (Free plan), région `us-east-1` ; chaque binôme ouvre le sien. Ne jamais activer AWS Organizations ni Control Tower : le compte passerait en offre payante
 - [ ] Protéger l'utilisateur root, qui sert de compte d'urgence : MFA, aucune clé d'accès, alerte par e-mail (EventBridge et SNS) à chaque connexion
 - [ ] Créer le bucket d'état Terraform : chiffré, versionné, accès public bloqué, verrouillage natif (`use_lockfile`)
 - [ ] Activer une piste CloudTrail des événements de gestion vers S3, avec 12 mois de conservation

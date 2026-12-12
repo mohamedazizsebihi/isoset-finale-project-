@@ -29,7 +29,7 @@ L'architecture précédente reposait sur des éléments que ces offres ne couvre
 
 ### 1. Un seul compte AWS sur le Free plan
 
-- Tout tient dans **un seul compte AWS**, région `eu-west-3` (Paris). Les services globaux restent en `us-east-1`.
+- Tout tient dans **un seul compte AWS**, région `us-east-1` (Virginie du Nord), la moins chère, qui héberge aussi les services globaux. Le lab ne contient que des données fictives : le RGPD n'impose donc pas de région européenne. Repli européen à un prix proche : `eu-north-1` (Stockholm).
 - **Ne jamais activer** AWS Organizations, AWS Control Tower, une offre AWS Marketplace, une réservation ou un Savings Plan, ni passer manuellement à l'offre payante. Chacune de ces actions fait passer le compte en offre payante.
 - `lab` et `dev` restent deux environnements isolés : deux VPC sans peering ni route entre eux, deux états Terraform, des ressources marquées par le tag `env`, et des droits IAM cloisonnés par ce tag. L'isolation est plus faible qu'avec deux comptes ; ce risque résiduel est présenté au comité.
 - Pour une promotion d'élèves, chaque binôme ouvre son propre compte Free plan et applique le même modèle. Il n'y a pas d'Organization du formateur.
@@ -78,13 +78,13 @@ L'architecture précédente reposait sur des éléments que ces offres ne couvre
 - **Élévation sur `dev` :** le formateur affecte le rôle `DevAdmin` le temps d'une séance, puis le retire. La durée de session du rôle est limitée à une heure (`MaxSessionDuration = 3600`). La trace est dans les journaux d'audit d'Entra ID et dans CloudTrail. Pendant l'essai P2, PIM for Groups peut remplacer l'affectation manuelle.
 - **Départ :** l'utilisateur est désactivé dans Entra ID ; il ne peut plus ouvrir de session SAML. Les sessions déjà ouvertes durent au plus une heure ; pour une coupure immédiate, « Revoke active sessions » sur les rôles concernés (politique de refus sur `aws:TokenIssueTime`).
 - **Garde-fous à la place des SCP :** une politique `secureshop-guardrails`, attachée comme *permission boundary* et en refus explicite à chaque rôle fédéré et au rôle du CI. Elle refuse :
-  - toute région autre que `eu-west-3`, sauf les services globaux ;
+  - toute région autre que `us-east-1`, sauf les services globaux ;
   - l'arrêt, la suppression ou la modification de CloudTrail ;
   - la création d'utilisateurs IAM et de clés d'accès ;
   - toute action `organizations:*` et l'abonnement à AWS Marketplace ;
   - les réservations, Savings Plans et instances d'un type non éligible (`ec2:InstanceType`) ;
   - la création de NAT Gateway, de cluster EKS, de répartiteur de charge et de point de terminaison VPC d'interface.
-- **Utilisateur root = compte d'urgence :** MFA, aucune clé d'accès, utilisé seulement pour la facturation, en cas d'urgence et pour l'**amorçage unique** d'ID-001 : avant que les rôles fédérés existent, le formateur applique `aws-iam/` depuis AWS CloudShell, connecté en root, sans créer de clé. Une règle EventBridge alerte par e-mail (SNS) à chaque connexion root ; elle est créée en `us-east-1`, où arrivent les événements de connexion à la console, et les garde-fous autorisent cette exception régionale.
+- **Utilisateur root = compte d'urgence :** MFA, aucune clé d'accès, utilisé seulement pour la facturation, en cas d'urgence et pour l'**amorçage unique** d'ID-001 : avant que les rôles fédérés existent, le formateur applique `aws-iam/` depuis AWS CloudShell, connecté en root, sans créer de clé. Une règle EventBridge alerte par e-mail (SNS) à chaque connexion root  ; elle est créée en `us-east-1`, où arrivent les événements de connexion à la console, c'est-à-dire dans la région du projet.
 - **CloudTrail :** une seule piste des événements de gestion (la première copie est gratuite), stockée dans S3 avec une durée de conservation de 12 mois. Le compte Free plan ne vit que 6 mois : les preuves d'audit sont exportées avant sa fermeture.
 - **CI :** OIDC de GitHub vers un rôle IAM limité au dépôt et à l'environnement GitHub `dev` (ADR-6 inchangé), utilisé uniquement par CI-004.
 - **CLI AWS :** sans IAM Identity Center, `aws configure sso` n'existe pas. La CLI obtient des identifiants temporaires par un outil de connexion SAML en ligne de commande (de type saml2aws, choisi et épinglé dans LAB-003), ou passe par AWS CloudShell (gratuit) depuis la console, ouverte par « Mes applications » d'Entra ID.
@@ -113,8 +113,8 @@ L'architecture précédente reposait sur des éléments que ces offres ne couvre
 
 ### 7. Maîtrise des crédits
 
-- **Ordre de grandeur** (tarifs à la demande d'`eu-west-3` relevés le 12/12/2026, à vérifier dans le calculateur de prix AWS avant chaque séance) : environ 0,10 $ par heure pour un environnement démarré (bastion t3.micro, edge t3.small, deux nœuds t3.small, deux IPv4 publiques, volumes EBS).
-- **Budget du projet :** 30 séances de 8 heures sur `lab`, et `dev` démarré pendant la moitié d'entre elles, représentent environ 36 $ ; la marge couvre les oublis d'arrêt et le stockage. Les 100 $ de crédits initiaux suffisent.
+- **Ordre de grandeur** (tarifs à la demande d'`us-east-1` relevés le 12/12/2026, à vérifier dans le calculateur de prix AWS avant chaque séance) : environ 0,09 $ par heure pour un environnement démarré (bastion t3.micro, edge t3.small, deux nœuds t3.small, deux IPv4 publiques, volumes EBS).
+- **Budget du projet :** 30 séances de 8 heures sur `lab`, et `dev` démarré pendant la moitié d'entre elles, représentent environ 33 $ ; la marge couvre les oublis d'arrêt et le stockage. Les 100 $ de crédits initiaux suffisent.
 - **Suivi :** AWS Budgets avec alertes à 50 % et 80 % d'un budget mensuel de 20 $, page « Free Tier » de la console pour le solde des crédits, alertes de l'offre gratuite activées.
 - **Services gratuits ou quasi gratuits retenus :** IAM, STS, Session Manager, SSM Parameter Store (niveau standard), EventBridge Scheduler, CloudTrail (première piste), CloudWatch Logs (5 Go, rétention 7 jours), SNS (e-mail), S3 (états et journaux).
 - **Services exclus :** NAT Gateway, EKS, RDS par défaut, ALB et NLB, AWS WAF, CloudFront, ElastiCache, Secrets Manager (remplacé par SSM Parameter Store), clés KMS gérées par le client, GuardDuty, points de terminaison VPC d'interface, Elastic IP non attachées.

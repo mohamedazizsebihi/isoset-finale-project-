@@ -401,7 +401,7 @@ flowchart LR
     k3d["Cluster k3d<br/>overlay lab, smoke tests,<br/>NetworkPolicy, ZAP baseline"]
   end
   ghcr["GHCR<br/>images publiques<br/>référencées par digest"]
-  subgraph ACCT["Compte AWS unique - Free plan, eu-west-3"]
+  subgraph ACCT["Compte AWS unique - Free plan, us-east-1"]
     subgraph LAB["lab - sandbox isolée et jetable - VPC 10.30.0.0/16"]
       labbast["EC2 bastion<br/>aussi instance NAT"]
       labedge["EC2 edge<br/>Nginx + ModSecurity ou Coraza<br/>OWASP CRS et proxy_cache"]
@@ -461,9 +461,9 @@ flowchart LR
   <h3>Maîtrise des crédits</h3>
   <div class="cols">
     <div class="card"><h4>Compte et suivi</h4>
-      <ul><li>Un compte AWS Free plan par binôme, sans AWS Organizations, région <code>eu-west-3</code></li><li>100 $ de crédits à l'ouverture, jusqu'à 100 $ de plus par les activités guidées, valables 6 mois ; le compte se ferme ensuite, aucune facture n'est possible</li><li>Tags <code>owner</code>, <code>project</code>, <code>env</code></li><li>AWS Budgets : budget mensuel de 20 $, alertes à 50 % et 80 % ; page « Free Tier » de la console pour le solde des crédits ; alertes de l'offre gratuite activées</li></ul></div>
+      <ul><li>Un compte AWS Free plan par binôme, sans AWS Organizations, région <code>us-east-1</code></li><li>100 $ de crédits à l'ouverture, jusqu'à 100 $ de plus par les activités guidées, valables 6 mois ; le compte se ferme ensuite, aucune facture n'est possible</li><li>Tags <code>owner</code>, <code>project</code>, <code>env</code></li><li>AWS Budgets : budget mensuel de 20 $, alertes à 50 % et 80 % ; page « Free Tier » de la console pour le solde des crédits ; alertes de l'offre gratuite activées</li></ul></div>
     <div class="card"><h4>Cycle de vie</h4>
-      <ul><li>Arrêt automatique le soir (EventBridge Scheduler)</li><li><code>terraform destroy</code> de <code>lab</code> et de <code>dev</code> après chaque séance</li><li>Environ 0,10 $ par heure pour un environnement démarré (bastion t3.micro, edge t3.small, deux nœuds t3.small, deux IPv4 publiques, volumes EBS) ; tarifs d'<code>eu-west-3</code> relevés le 12/12/2026, à vérifier dans le calculateur de prix AWS avant chaque séance</li><li>30 séances de 8 heures sur <code>lab</code>, et <code>dev</code> démarré pendant la moitié d'entre elles : environ 36 $ ; les 100 $ initiaux suffisent, la marge couvre les oublis d'arrêt et le stockage</li></ul></div>
+      <ul><li>Arrêt automatique le soir (EventBridge Scheduler)</li><li><code>terraform destroy</code> de <code>lab</code> et de <code>dev</code> après chaque séance</li><li>Environ 0,09 $ par heure pour un environnement démarré (bastion t3.micro, edge t3.small, deux nœuds t3.small, deux IPv4 publiques, volumes EBS) ; tarifs d'<code>us-east-1</code> relevés le 12/12/2026, à vérifier dans le calculateur de prix AWS avant chaque séance</li><li>30 séances de 8 heures sur <code>lab</code>, et <code>dev</code> démarré pendant la moitié d'entre elles : environ 33 $ ; les 100 $ initiaux suffisent, la marge couvre les oublis d'arrêt et le stockage</li></ul></div>
     <div class="card"><h4>Choix économiques</h4>
       <ul><li>Types éligibles au Free plan uniquement : t3.micro (bastion), t3.small (edge, serveur et agent k3s)</li><li>k3s seulement : le control plane EKS est facturé</li><li>Aucune NAT Gateway : le bastion sert d'instance NAT</li><li>Deux IPv4 publiques par environnement (bastion et edge), aucune Elastic IP non attachée</li><li>Volumes EBS gp3 chiffrés avec la clé gérée par AWS ; aucune clé KMS gérée par le client</li><li>4 Go de mémoire pour le cluster : Prometheus garde 24 heures, Grafana est optionnel</li></ul></div>
     <div class="card"><h4>Services</h4>
@@ -536,7 +536,7 @@ flowchart LR
     Règles transverses : aucun utilisateur IAM, aucune clé d'accès longue durée, la session porte le nom de la personne (<code>RoleSessionName</code> = UPN), deux comptes d'urgence Entra ID surveillés,
     et l'utilisateur root comme compte d'urgence AWS (MFA, aucune clé d'accès, alerte par e-mail à chaque connexion).</p>
   <p>Les SCP sont remplacées par une politique <code>secureshop-guardrails</code>, attachée comme <em>permission boundary</em> et en refus explicite à chaque rôle fédéré et au rôle du CI. Elle refuse :
-    toute région autre que <code>eu-west-3</code> (sauf les services globaux) ; l'arrêt, la suppression ou la modification de CloudTrail ; la création d'utilisateurs IAM et de clés d'accès ;
+    toute région autre que <code>us-east-1</code> (sauf les services globaux) ; l'arrêt, la suppression ou la modification de CloudTrail ; la création d'utilisateurs IAM et de clés d'accès ;
     toute action <code>organizations:*</code> et l'abonnement à AWS Marketplace ; les réservations, Savings Plans et types d'instance non éligibles ;
     la création de NAT Gateway, de cluster EKS, de répartiteur de charge et de point de terminaison VPC d'interface.</p>
 

@@ -26,7 +26,7 @@ Ces décisions ne changent que par un nouvel ADR approuvé par le formateur. Les
 
 1. **Chaîne d'entrée :** Cloudflare → Nginx sur EC2 → Traefik → `api-python`. Traefik remplace ingress-nginx, retiré depuis mars 2026 (ADR-1, 8, 12).
 2. **Cluster :** k3s sur EC2 seulement, un serveur et un agent en t3.small, en subnet privé ; plus d'EKS. Kustomize avec les overlays `lab` et `dev` (ADR-2 modifié par l'ADR-23, ADR-3).
-3. **Clouds :** toute l'application est sur AWS, dans un seul compte sur l'offre gratuite (Free plan), région `eu-west-3` ; Azure ne sert qu'à Entra ID (ADR-13, 17, 23).
+3. **Clouds :** toute l'application est sur AWS, dans un seul compte sur l'offre gratuite (Free plan), région `us-east-1` ; Azure ne sert qu'à Entra ID (ADR-13, 17, 23).
 4. **Environnements isolés dans ce compte, un état Terraform chacun :** `dev` `10.20.0.0/16`, `lab` `10.30.0.0/16`, sans peering ni route entre eux, cloisonnés par le tag `env`. Le CI ne crée rien sur AWS : il déploie dans un cluster k3d éphémère, dans le runner GitHub Actions (ADR-4, 5, 23).
 5. **Ni NAT Gateway ni RDS, dans `lab` comme dans `dev` :** le bastion sert d'instance NAT ; PostgreSQL tourne en conteneur, le module RDS existe mais reste désactivé. Le lab n'a pas de Cloudflare : ModSecurity ou Coraza avec OWASP CRS et `proxy_cache` reproduisent le WAF et le CDN ; une CA de test remplace le certificat client de Cloudflare (ADR-11, 23).
 6. **Origine verrouillée sur `dev`, si un domaine existe :** `sg-edge` limité aux plages IP de Cloudflare, lues par Terraform, et Authenticated Origin Pulls. Sans domaine, `dev` n'a pas de Cloudflare et `sg-edge` est limité à l'IP d'administration, comme dans le lab (ADR-10 modifié par l'ADR-23).
@@ -121,6 +121,7 @@ Tu fournis la commande exacte, son effet, le résultat attendu et le retour arri
 - **Versions épinglées partout** (providers, images, actions GitHub, paquets, hooks), jamais `latest`.
 - **Langue :** code et identifiants en anglais ; documentation et messages de commit en français.
 - **Tags AWS :** `owner`, `project`, `env` sur toute ressource, par `default_tags`.
+- **Région AWS :** `us-east-1` partout (providers, CLI, exemples), seule région permise par la politique `secureshop-guardrails` (ADR-23).
 - **Dépôt GitHub public :** aucun identifiant de compte AWS, de tenant ou d'abonnement, ni l'IP d'administration en clair. Ces valeurs vont dans un `*.tfvars` non versionné (avec un `*.tfvars.example` factice) ou dans SSM Parameter Store.
 
 ## 6. Le déroulé d'un ticket

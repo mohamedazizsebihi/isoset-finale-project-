@@ -195,9 +195,9 @@ Les contrôles qui ne créent aucun serveur (lint, tests unitaires, scans statiq
 
 Décision de référence : `../adr/ADR-23-offre-gratuite.md`.
 
-- Un seul compte AWS sur l'offre gratuite « Free plan » par binôme, région `eu-west-3` : 100 $ de crédits à l'ouverture, jusqu'à 100 $ de plus par les activités guidées, valables 6 mois. Aucune facture n'est possible : le compte se ferme quand les crédits sont épuisés ou au bout de 6 mois. Les preuves d'audit sont exportées avant sa fermeture. Tags `owner`, `project` et `env` sur toute ressource.
+- Un seul compte AWS sur l'offre gratuite « Free plan » par binôme, région `us-east-1` (la moins chère) : 100 $ de crédits à l'ouverture, jusqu'à 100 $ de plus par les activités guidées, valables 6 mois. Aucune facture n'est possible : le compte se ferme quand les crédits sont épuisés ou au bout de 6 mois. Les preuves d'audit sont exportées avant sa fermeture. Tags `owner`, `project` et `env` sur toute ressource.
 - Ne jamais activer AWS Organizations, AWS Control Tower, une offre AWS Marketplace, une réservation ou un Savings Plan : chacune de ces actions fait passer le compte en offre payante.
-- Ordre de grandeur : environ 0,10 $ par heure pour un environnement démarré (bastion t3.micro, edge t3.small, deux nœuds k3s t3.small, deux IPv4 publiques, volumes EBS). 30 séances de 8 heures sur `lab`, avec `dev` démarré pendant la moitié d'entre elles, coûtent environ 36 $ : les 100 $ de crédits initiaux suffisent. Vérifier les tarifs avec le calculateur de prix AWS avant chaque séance.
+- Ordre de grandeur : environ 0,09 $ par heure pour un environnement démarré (bastion t3.micro, edge t3.small, deux nœuds k3s t3.small, deux IPv4 publiques, volumes EBS). 30 séances de 8 heures sur `lab`, avec `dev` démarré pendant la moitié d'entre elles, coûtent environ 33 $ : les 100 $ de crédits initiaux suffisent. Vérifier les tarifs avec le calculateur de prix AWS avant chaque séance.
 - Types d'instance éligibles au Free plan uniquement : t3.micro pour le bastion, t3.small pour l'edge et les nœuds k3s.
 - Aucune NAT Gateway (le bastion sert d'instance NAT), pas d'EKS, pas de RDS par défaut, pas de répartiteur de charge.
 - Deux IPv4 publiques par environnement (bastion et edge), aucune adresse Elastic IP non attachée.

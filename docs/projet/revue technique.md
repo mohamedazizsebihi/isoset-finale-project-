@@ -49,7 +49,7 @@
 | Point | Comment vérifier |
 |---|---|
 | Repli sans licence P1 (rôles applicatifs affectés par utilisateur) | Tester dans le tenant pendant l'essai, puis après son expiration |
-| Conditions de l'offre gratuite d'AWS (crédits, durée, types d'instance éligibles, tarifs d'`eu-west-3`) | Page « Free Tier » de la console, FAQ de l'offre gratuite et calculateur de prix AWS, avant la formation et avant chaque séance |
+| Conditions de l'offre gratuite d'AWS (crédits, durée, types d'instance éligibles, tarifs d'`us-east-1`) | Page « Free Tier » de la console, FAQ de l'offre gratuite et calculateur de prix AWS, avant la formation et avant chaque séance |
 | Limites du plan gratuit Cloudflare | Documentation Cloudflare à la date de la formation |
 | Version de midPoint (module bonus) | Site de l'éditeur ; ne pas utiliser `latest` |
 | Politiques de tests d'AWS et de Microsoft | Pages officielles, avant chaque séance de tests |
