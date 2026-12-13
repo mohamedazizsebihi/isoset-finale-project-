@@ -1,0 +1,47 @@
+"""Configuration read from environment variables (prefix ``SECURESHOP_``)."""
+
+from functools import lru_cache
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MAX_ACCESS_TOKEN_TTL_SECONDS = 15 * 60
+MIN_JWT_SECRET_BYTES = 32
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="SECURESHOP_", extra="ignore")
+
+    # Example: postgresql+psycopg://api:<password>@postgres:5432/secureshop (Kubernetes Secret).
+    database_url: SecretStr
+    # HS256 signing key, at least 32 bytes, injected from a Kubernetes Secret.
+    jwt_secret: SecretStr
+    jwt_issuer: str = "secureshop-api"
+    jwt_audience: str = "secureshop-clients"
+    access_token_ttl_seconds: int = Field(default=MAX_ACCESS_TOKEN_TTL_SECONDS, gt=0)
+
+    # Progressive login slowdown, stored in PostgreSQL (see app/throttle.py).
+    throttle_email_free_attempts: int = Field(default=5, ge=1)
+    throttle_ip_free_attempts: int = Field(default=20, ge=1)
+    throttle_base_delay_seconds: int = Field(default=1, ge=1)
+    throttle_max_delay_seconds: int = Field(default=900, ge=1)
+    throttle_reset_after_seconds: int = Field(default=3600, ge=1)
+
+    @field_validator("access_token_ttl_seconds")
+    @classmethod
+    def _short_lived_tokens(cls, value: int) -> int:
+        if value > MAX_ACCESS_TOKEN_TTL_SECONDS:
+            raise ValueError(f"access tokens must live at most {MAX_ACCESS_TOKEN_TTL_SECONDS} s")
+        return value
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _strong_secret(cls, value: SecretStr) -> SecretStr:
+        if len(value.get_secret_value().encode()) < MIN_JWT_SECRET_BYTES:
+            raise ValueError(f"jwt_secret must be at least {MIN_JWT_SECRET_BYTES} bytes")
+        return value
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]  # values come from the environment
