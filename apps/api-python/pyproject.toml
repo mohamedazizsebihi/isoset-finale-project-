@@ -1,0 +1,56 @@
+[project]
+name = "secureshop-api"
+version = "0.1.0"
+description = "API de la boutique SecureShop (authentification, catalogue, commandes)"
+requires-python = "==3.12.*"
+dependencies = [
+    "fastapi==0.168.0",
+    "uvicorn==0.56.0",
+    "sqlalchemy==2.1.10",
+    "alembic==1.20.1",
+    "psycopg[binary]==3.3.10",
+    "argon2-cffi==25.1.0",
+    "pyjwt==2.15.1",
+    "pydantic-settings==2.16.4",
+    "email-validator==2.4.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "httpx==0.29.0",
+    "testcontainers==4.15.0",
+    "ruff==0.17.7",
+    "bandit==1.9.4",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "N", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# assert est la façon normale d'écrire un test pytest ; les secrets des tests sont factices.
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv", "migrations"]
