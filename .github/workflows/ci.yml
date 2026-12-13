@@ -1,0 +1,206 @@
+# Pipeline de qualité et de tests (CI-001), en complément de repo-checks (LAB-001).
+# Chaque job ne tourne que si son dossier contient du code (job « detect ») ; sinon il est ignoré.
+# Contrôle obligatoire de la protection de main : le job « quality-gate », qui échoue
+# dès qu'un job a échoué ou a été annulé.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: detect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      python: ${{ steps.code.outputs.python }}
+      go: ${{ steps.code.outputs.go }}
+      terraform: ${{ steps.code.outputs.terraform }}
+      ansible: ${{ steps.code.outputs.ansible }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: code
+        name: Repérer le code présent
+        run: |
+          has() { if [ -n "$(find "$1" -name "$2" -not -path '*/.terraform/*' -print -quit 2>/dev/null)" ]; then echo true; else echo false; fi; }
+          {
+            echo "python=$(has apps/api-python pyproject.toml)"
+            echo "go=$(has apps/collector-go go.mod)"
+            echo "terraform=$(has infra/terraform '*.tf')"
+            echo "ansible=$(has ansible '*.yml')"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  python:
+    name: python (ruff, pytest)
+    needs: detect
+    if: needs.detect.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/api-python
+    services:
+      # Base éphémère du runner, détruite avec lui ; joignable seulement depuis le job.
+      postgres:
+        image: postgres:18.7-alpine3.25
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: false
+      - name: Installer les dépendances verrouillées
+        run: uv sync --locked
+      - name: Lint
+        run: |
+          uv run ruff check --output-format=github .
+          uv run ruff format --check .
+      - name: Tests et couverture
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://postgres@localhost:5432/postgres
+        run: uv run pytest --cov --cov-fail-under=70
+
+  go:
+    name: go (vet, test, golangci-lint)
+    needs: detect
+    if: needs.detect.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/collector-go
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Vet
+        run: go vet ./...
+      - name: Tests
+        run: go test -race -cover ./...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+          working-directory: apps/collector-go
+
+  terraform:
+    name: terraform (fmt, validate, tflint, test)
+    needs: detect
+    if: needs.detect.outputs.terraform == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.15.9"
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - name: Format
+        run: terraform fmt -check -recursive infra/terraform
+      - name: Tests sans ressource réelle
+        # terraform test crée de vraies ressources si un provider n'est pas simulé :
+        # chaque fichier de test doit déclarer un mock_provider (AGENTS.md, section 4).
+        run: |
+          missing=0
+          while IFS= read -r file; do
+            if ! grep -q 'mock_provider' "$file"; then
+              echo "::error file=$file::aucun mock_provider dans ce fichier de test"
+              missing=1
+            fi
+          done < <(find infra/terraform -name '*.tftest.hcl')
+          exit "$missing"
+      - name: Validate, tflint et terraform test
+        # Aucun identifiant AWS dans ce job : init sans backend, providers simulés.
+        run: |
+          set -euo pipefail
+          tflint --init
+          for dir in $(find infra/terraform -name '*.tf' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u); do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+            tflint --chdir="$dir"
+            if compgen -G "$dir/*.tftest.hcl" > /dev/null || compgen -G "$dir/tests/*.tftest.hcl" > /dev/null; then
+              terraform -chdir="$dir" test
+            fi
+            echo "::endgroup::"
+          done
+
+  ansible:
+    name: ansible (ansible-lint, molecule)
+    needs: detect
+    if: needs.detect.outputs.ansible == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Installer Ansible et Molecule
+        run: >-
+          python -m pip install --no-cache-dir
+          "ansible-core==2.22.1" "ansible-lint==26.11.1"
+          "molecule==26.12.0" "molecule-plugins[docker]==26.11.0"
+      - name: Lint
+        run: ansible-lint
+      - name: Molecule (driver Docker)
+        run: |
+          if [ -d molecule ]; then
+            molecule test --all
+          else
+            echo "Aucun scénario Molecule pour l'instant."
+          fi
+
+  quality-gate:
+    name: quality-gate
+    if: always()
+    needs: [detect, python, go, terraform, ansible]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Vérifier le résultat de chaque job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Résultats : $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::un job a échoué ou a été annulé ($result)"; exit 1 ;;
+            esac
+          done
