@@ -13,7 +13,7 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | gitleaks | 8.30.1, installé le 11/12/2026 (somme SHA-256 vérifiée) | Absent | Rien | LAB-001 |
 | Python | 3.10.12 (système) ; 3.12.16 installé par uv le 13/12/2026 | 3.12.0 | Rien : uv fournit la version du projet | APP-001 |
 | Docker | Binaire Windows seulement | Client 29.5.3, moteur arrêté | Démarrer Docker Desktop et vérifier l'intégration avec Ubuntu | APP-001 (tests sur PostgreSQL) |
-| Go | Absent | Absent | Installer | APP-004 |
+| Go | 1.27.5, installé le 13/12/2026 dans `~/.local/go` (somme SHA-256 vérifiée) | Absent | Rien | APP-004 |
 | Terraform | 1.15.9 | Absent | Rien | ID-002 |
 | Azure CLI | Binaire Windows seulement | 2.87.0 | Installer, ou utiliser celui de Windows | ID-002 |
 | tflint | Absent | Absent | Installer | ID-002 |
@@ -36,7 +36,9 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | uv | 0.13.15, installé le 13/12/2026 dans `~/.local/bin` (somme SHA-256 vérifiée) | Absent | Python 3.12 et dépendances verrouillées de l'API (APP-001) |
 | ruff, Bandit | Installés par uv dans l'environnement du projet (versions de `uv.lock`) | Absents | Qualité et sécurité du code Python |
 | Semgrep | Absent | Absent | Analyse statique : à installer (demande au formateur) ou laisser au CI (CI-002) |
-| golangci-lint, Hadolint | Non relevés | Absents | Lint Go et Dockerfiles |
+| golangci-lint | 2.16.0, installé le 13/12/2026 dans `~/.local/bin` (somme SHA-256 vérifiée) | Absent | Lint Go (APP-004) |
+| govulncheck | v1.11.0, installé le 13/12/2026 par `go install` | Absent | Vulnérabilités connues des dépendances Go (APP-004) |
+| Hadolint | Non relevé | Absent | Lint des Dockerfiles (APP-006) |
 | k3d | Non relevé | Non relevé | Cluster éphémère dans le runner GitHub Actions (CI-003) ; version à épingler au ticket |
 | Outil de connexion SAML en ligne de commande (type saml2aws) | Non relevé | Non relevé | Connexion à AWS par Entra ID ; outil à choisir dans LAB-003 |
 
@@ -66,3 +68,6 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | pytest, pytest-cov, httpx, testcontainers | 9.2.0, 7.1.0, 0.29.0, 4.15.0 | idem (groupe `dev`) | APP-001 |
 | ruff, Bandit | 0.17.7, 1.9.4 | idem (groupe `dev`) | APP-001 |
 | Image PostgreSQL des tests | `postgres:18.7-alpine3.25` | `apps/api-python/tests/conftest.py` | APP-001 |
+| Go du collecteur | `go 1.27` (`go.mod`), compilé avec 1.27.5 | `apps/collector-go/` | APP-004 |
+| `prometheus/client_golang` | v1.25.0 | `apps/collector-go/go.mod` et `go.sum` | APP-004 |
+| golangci-lint, govulncheck | 2.16.0, v1.11.0 | Poste | APP-004 |
