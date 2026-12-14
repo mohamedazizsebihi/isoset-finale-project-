@@ -2,31 +2,38 @@
 # Chaque job ne tourne que si son dossier contient du code (job « detect ») ; sinon il est ignoré.
 # Contrôle obligatoire de la protection de main : le job « quality-gate », qui échoue
 # dès qu'un job a échoué ou a été annulé.
-# Ce pipeline ne touche jamais à AWS : aucun identifiant cloud, aucune ressource créée.
+# Pourquoi aucun identifiant AWS ici : la CI ne crée jamais rien sur AWS (ADR-23). Un
+# test raté ne peut donc ni consommer les crédits de l'offre gratuite, ni toucher au lab.
 name: ci
 
-# Déclencheurs : chaque Pull Request et chaque push sur main (chaque fusion).
+# Pourquoi sur les Pull Requests : bloquer un problème avant la fusion. Pourquoi aussi
+# sur main : vérifier le commit réellement créé par la fusion.
 on:
   pull_request:
   push:
     branches: [main]
 
-# Moindre privilège : le jeton GITHUB_TOKEN ne peut que lire le dépôt.
+# Pourquoi lecture seule : aucun job n'a besoin d'écrire ; un jeton limité ne peut pas
+# servir à pousser du code si une action tierce était compromise.
 permissions:
   contents: read
 
-# Un seul run par branche : un nouveau push annule le run précédent, devenu inutile.
+# Pourquoi : un nouveau push rend le run précédent inutile ; l'annuler économise les
+# minutes de runner et évite un résultat affiché sur un commit dépassé.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Repère les dossiers qui contiennent du code. Ses sorties (true ou false) décident
-  # quels jobs suivants tournent : tant qu'un dossier ne contient qu'un .gitkeep, son
-  # job est ignoré (skipped) au lieu d'échouer.
+  # Pourquoi detect : le dépôt se construit ticket par ticket, et beaucoup de dossiers ne
+  # contiennent encore qu'un .gitkeep. Lancer Terraform ou Molecule sur un dossier vide
+  # échouerait ou ne prouverait rien. Avec detect, le pipeline existe dès CI-001 et
+  # chaque job s'active tout seul quand son code arrive, sans modifier ce fichier.
   detect:
     name: detect
-    runs-on: ubuntu-24.04 # image épinglée, jamais ubuntu-latest
+    # Pourquoi pas ubuntu-latest : cette étiquette change de version sans prévenir.
+    runs-on: ubuntu-24.04
+    # Pourquoi : sans limite, un job bloqué tourne jusqu'à 6 heures.
     timeout-minutes: 5
     outputs:
       python: ${{ steps.code.outputs.python }}
@@ -34,14 +41,16 @@ jobs:
       terraform: ${{ steps.code.outputs.terraform }}
       ansible: ${{ steps.code.outputs.ansible }}
     steps:
-      # Récupère le code. persist-credentials: false : le jeton n'est pas laissé dans
-      # .git/config. Les actions sont épinglées par SHA de commit, pas par étiquette.
+      # Pourquoi persist-credentials: false : sinon le jeton reste dans .git/config, où
+      # tout outil lancé ensuite pourrait le lire. Pourquoi un SHA et non v7 : une
+      # étiquette peut être déplacée vers du code malveillant, un SHA ne change jamais.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # has <dossier> <motif> écrit true si un fichier du motif existe dans le dossier
-      # (en ignorant les caches .terraform), sinon false. Les résultats vont dans
-      # $GITHUB_OUTPUT, d'où les sorties du job, et s'affichent dans le journal (tee).
+      # Pourquoi chercher un fichier précis (pyproject.toml, go.mod, *.tf, *.yml) : c'est
+      # le signe qu'il y a du vrai code à tester, pas seulement un dossier préparé.
+      # Pourquoi exclure .terraform : ce cache local ne doit jamais activer un job.
+      # Pourquoi tee : les valeurs vont aux jobs suivants et restent lisibles dans le journal.
       - id: code
         name: Repérer le code présent
         run: |
@@ -53,21 +62,24 @@ jobs:
             echo "ansible=$(has ansible '*.yml')"
           } | tee -a "$GITHUB_OUTPUT"
 
-  # API Python (apps/api-python) : lint, puis tests sur un vrai PostgreSQL.
   python:
     name: python (ruff, pytest)
     needs: detect
     if: needs.detect.outputs.python == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Toutes les commandes run de ce job s'exécutent dans le dossier de l'API.
     defaults:
       run:
         working-directory: apps/api-python
     services:
-      # Base éphémère du runner, détruite avec lui ; joignable seulement depuis le job.
-      # trust : pas de mot de passe, acceptable pour une base jetable sans donnée réelle.
-      # Le health-check fait attendre le job jusqu'à ce que PostgreSQL accepte les connexions.
+      # Pourquoi un vrai PostgreSQL plutôt que SQLite : l'API utilise ce que SQLite ne
+      # reproduit pas (ON CONFLICT, RETURNING, contraintes CHECK, UUID, Numeric). Un test
+      # vert sur SQLite pourrait cacher un bug qui n'apparaîtrait qu'en production.
+      # Pourquoi la même image qu'en local (tests/conftest.py) : mêmes résultats partout.
+      # Pourquoi trust (sans mot de passe) : la base est jetable, vide, et n'existe que dans
+      # ce runner ; un mot de passe y serait un faux secret, sans aucune protection en plus.
+      # Pourquoi le health-check : sans lui, les tests partent avant que PostgreSQL accepte
+      # les connexions et échouent au hasard.
       postgres:
         image: postgres:18.7-alpine3.25
         env:
@@ -80,34 +92,39 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      # Récupère le code, sans laisser le jeton dans .git/config.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Installe uv dans une version exacte. Pas de cache : chaque run part de zéro,
-      # ce qui évite qu'un cache empoisonné d'une autre branche serve ici.
+      # Pourquoi une version exacte de uv : même outil, même résolution à chaque run.
+      # Pourquoi pas de cache : le gain est de quelques secondes sur un petit projet, et un
+      # cache partagé entre runs est une porte d'entrée (empoisonnement de cache). On
+      # préfère une installation propre, à partir de uv.lock.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.15"
           enable-cache: false
-      # Installe Python 3.12 et les dépendances exactes de uv.lock. --locked fait échouer
-      # le job si uv.lock ne correspond plus à pyproject.toml.
+      # Pourquoi --locked : la CI teste exactement les versions verrouillées dans uv.lock.
+      # Si pyproject.toml a changé sans que uv.lock soit régénéré, le job échoue au lieu
+      # d'installer en silence d'autres versions que celles relues en Pull Request.
       - name: Installer les dépendances verrouillées
         run: uv sync --locked
-      # ruff check : erreurs, imports, règles de sécurité (dont S608, SQL concaténé),
-      # annotées directement sur la Pull Request. ruff format --check : mise en forme.
+      # Pourquoi ruff check : erreurs, imports inutiles et règles de sécurité (S608 refuse
+      # le SQL concaténé, critère d'APP-002). Pourquoi --output-format=github : chaque
+      # erreur s'affiche sur la bonne ligne de la Pull Request, sans fouiller le journal.
+      # Pourquoi ruff format --check : une seule mise en forme, donc des revues sans bruit.
       - name: Lint
         run: |
           uv run ruff check --output-format=github .
           uv run ruff format --check .
-      # Lance pytest sur le PostgreSQL du service (TEST_DATABASE_URL remplace le conteneur
-      # testcontainers utilisé en local). Échoue si la couverture du code passe sous 70 %.
+      # Pourquoi TEST_DATABASE_URL : en local, testcontainers démarre PostgreSQL ; ici le
+      # service existe déjà, inutile de lancer Docker une seconde fois.
+      # Pourquoi --cov-fail-under=70 : c'est le seuil des critères d'acceptation ; il bloque
+      # la fusion au lieu d'être un chiffre qu'on regarde sans conséquence.
       - name: Tests et couverture
         env:
           TEST_DATABASE_URL: postgresql+psycopg://postgres@localhost:5432/postgres
         run: uv run pytest --cov --cov-fail-under=70
 
-  # Service Go (apps/collector-go) : analyse statique, tests et lint.
   go:
     name: go (vet, test, golangci-lint)
     needs: detect
@@ -118,29 +135,33 @@ jobs:
       run:
         working-directory: apps/collector-go
     steps:
-      # Récupère le code, sans laisser le jeton dans .git/config.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Installe Go dans une version exacte, sans cache de modules (même raison que uv).
+      # Pourquoi 1.27.5 : une version de correctif précise (go.mod ne fixe que 1.27) ; les
+      # correctifs de sécurité de Go s'adoptent volontairement, par Pull Request.
+      # Pourquoi pas de cache : même raison que pour uv.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.5"
           cache: false
-      # go vet : détecte les constructions suspectes (format de Printf, copie de verrou…).
+      # Pourquoi go vet : il trouve ce que le compilateur accepte mais qui est presque
+      # toujours un bug (format de Printf faux, verrou copié, code inatteignable).
       - name: Vet
         run: go vet ./...
-      # Tests avec le détecteur de concurrence (-race) et le taux de couverture.
+      # Pourquoi -race : le collecteur traite des requêtes en parallèle. Une course de
+      # données ne se voit pas dans un test ordinaire et donne des bugs aléatoires en
+      # production ; le détecteur la signale dès qu'un test la déclenche.
       - name: Tests
         run: go test -race -cover ./...
-      # golangci-lint : ensemble de linters configuré par apps/collector-go/.golangci.yml.
+      # Pourquoi golangci-lint : des linters que go vet n'a pas, choisis dans .golangci.yml,
+      # dont gosec (failles de sécurité), noctx et bodyclose (requêtes sans délai ou
+      # connexions jamais fermées, qui épuisent le service sous charge).
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.16.0
           working-directory: apps/collector-go
 
-  # Terraform (infra/terraform) : format, validation, lint et tests, sans jamais
-  # contacter AWS. Ignoré tant que les modules ne contiennent pas de fichier .tf.
   terraform:
     name: terraform (fmt, validate, tflint, test)
     needs: detect
@@ -148,27 +169,29 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      # Récupère le code, sans laisser le jeton dans .git/config.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Installe Terraform dans une version exacte. terraform_wrapper: false garde les
-      # sorties et codes de retour bruts de Terraform.
+      # Pourquoi terraform_wrapper: false : le wrapper de l'action réécrit la sortie de
+      # Terraform ; on garde la sortie et le code de retour d'origine, pour qu'une erreur
+      # fasse bien échouer l'étape.
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.15.9"
           terraform_wrapper: false
-      # Installe tflint, le linter de Terraform (erreurs propres au provider AWS).
+      # Pourquoi tflint : terraform validate ne vérifie que la syntaxe et les types. tflint
+      # repère ce qui échouerait seulement au moment de l'apply, comme un type d'instance
+      # inexistant, ou une variable déclarée mais jamais utilisée.
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         with:
           tflint_version: v0.66.0
-      # Échoue si un fichier .tf n'est pas formaté (terraform fmt le corrigerait en local).
+      # Pourquoi : une seule mise en forme, donc des revues sans changement de pure présentation.
       - name: Format
         run: terraform fmt -check -recursive infra/terraform
+      # Pourquoi : terraform test crée de vraies ressources si un provider n'est pas
+      # simulé (AGENTS.md, section 4). Sans ce garde-fou, un test oublié pourrait créer des
+      # ressources AWS, donc consommer les crédits. Le job échoue avant tout test.
       - name: Tests sans ressource réelle
-        # terraform test crée de vraies ressources si un provider n'est pas simulé :
-        # chaque fichier de test doit déclarer un mock_provider (AGENTS.md, section 4).
-        # L'étape échoue, avec une annotation sur le fichier, dès qu'un test en manque.
         run: |
           missing=0
           while IFS= read -r file; do
@@ -178,11 +201,11 @@ jobs:
             fi
           done < <(find infra/terraform -name '*.tftest.hcl')
           exit "$missing"
+      # Pourquoi -backend=false : le backend S3 exigerait des identifiants AWS, et validate
+      # n'a pas besoin de l'état. Pourquoi set -euo pipefail : sans lui, la boucle passerait
+      # au dossier suivant après une erreur, et l'étape finirait verte quand même.
+      # Pourquoi un groupe par dossier : retrouver vite quel module a échoué dans le journal.
       - name: Validate, tflint et terraform test
-        # Aucun identifiant AWS dans ce job : init sans backend, providers simulés.
-        # Pour chaque dossier qui contient du .tf (modules et environnements) : init sans
-        # état distant, validate, tflint, puis terraform test s'il y a des fichiers de test.
-        # Chaque dossier a son propre groupe repliable dans le journal (::group::).
         run: |
           set -euo pipefail
           tflint --init
@@ -197,8 +220,6 @@ jobs:
             echo "::endgroup::"
           done
 
-  # Ansible (ansible/) : lint des rôles et playbooks, puis tests Molecule dans des
-  # conteneurs Docker. Ignoré tant qu'aucun fichier .yml n'existe dans ansible/.
   ansible:
     name: ansible (ansible-lint, molecule)
     needs: detect
@@ -209,25 +230,26 @@ jobs:
       run:
         working-directory: ansible
     steps:
-      # Récupère le code, sans laisser le jeton dans .git/config.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Installe Python 3.12, nécessaire à Ansible et Molecule.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      # Installe Ansible, ansible-lint, Molecule et son driver Docker, en versions exactes.
+      # Pourquoi des versions exactes : Ansible change souvent ses règles et ses modules ;
+      # sans versions fixes, un rôle vert hier pourrait échouer demain sans aucun changement.
       - name: Installer Ansible et Molecule
         run: >-
           python -m pip install --no-cache-dir
           "ansible-core==2.22.1" "ansible-lint==26.11.1"
           "molecule==26.12.0" "molecule-plugins[docker]==26.11.0"
-      # Vérifie les bonnes pratiques Ansible (idempotence, modules complets, droits…).
+      # Pourquoi ansible-lint : il refuse les pratiques qui cassent l'idempotence ou la
+      # sécurité (commande shell sans condition, droits de fichier oubliés, noms de modules abrégés).
       - name: Lint
         run: ansible-lint
-      # Pour chaque scénario : crée un conteneur, applique le rôle, vérifie qu'une
-      # deuxième application ne change rien (idempotence), lance les tests, puis détruit.
+      # Pourquoi Molecule : appliquer chaque rôle dans un conteneur jetable, puis une
+      # deuxième fois pour prouver qu'il ne change plus rien (critère d'idempotence du
+      # projet), sans jamais toucher aux serveurs du lab.
       - name: Molecule (driver Docker)
         run: |
           if [ -d molecule ]; then
@@ -236,19 +258,20 @@ jobs:
             echo "Aucun scénario Molecule pour l'instant."
           fi
 
-  # Synthèse : c'est le seul contrôle de ce workflow exigé par la protection de main.
-  # always() le fait tourner même si un job a échoué. Un job ignoré (skipped) est
-  # accepté ; un échec ou une annulation bloque la fusion. Ainsi, la règle de
-  # protection n'a pas à changer quand un nouveau job s'active.
+  # Pourquoi un job de synthèse : la protection de main ne liste qu'un nom stable.
+  # Ajouter, renommer ou activer un job ne demande donc pas de modifier la protection.
   quality-gate:
     name: quality-gate
+    # Pourquoi always() : sans lui, quality-gate serait ignoré dès qu'un job échoue, et
+    # GitHub compte un contrôle obligatoire ignoré comme réussi : la fusion passerait.
     if: always()
     needs: [detect, python, go, terraform, ansible]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # needs.*.result donne le résultat de chaque job listé dans needs, passé par une
-      # variable d'environnement pour éviter toute injection dans le script.
+      # Pourquoi skipped est accepté : c'est un job dont le code n'existe pas encore.
+      # Pourquoi cancelled est refusé : un job annulé n'a rien prouvé.
+      # Pourquoi passer les résultats par env : la même règle anti-injection que partout.
       - name: Vérifier le résultat de chaque job
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
