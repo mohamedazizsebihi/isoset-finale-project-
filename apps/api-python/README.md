@@ -1,6 +1,6 @@
 # api-python
 
-API de la boutique SecureShop, en FastAPI. Ce dossier contient pour l'instant l'authentification des clients (APP-001) ; le catalogue et les commandes viendront avec APP-002.
+API de la boutique SecureShop, en FastAPI : authentification des clients (APP-001), catalogue et commandes (APP-002).
 
 ## Endpoints
 
@@ -10,8 +10,15 @@ API de la boutique SecureShop, en FastAPI. Ce dossier contient pour l'instant l'
 | `POST /auth/login` | Renvoie un jeton d'accès valable 15 minutes au plus | 200, 401, 422, 429 |
 | `POST /auth/logout` | Révoque tous les jetons de l'utilisateur | 204, 401 |
 | `GET /auth/me` | Identité de l'utilisateur du jeton | 200, 401 |
+| `GET /products` | Catalogue public, paginé (`limit` de 1 à 100, `offset`) | 200, 422 |
+| `GET /products/{id}` | Fiche d'un produit | 200, 404, 422 |
+| `POST /products` | Crée un produit : rôles `catalog-manager` ou `admin` (refusé à tous jusqu'à ID-008) | 201, 401, 403, 422 |
+| `PUT /products/{id}` | Remplace un produit : mêmes rôles | 200, 401, 403, 404, 422 |
+| `POST /orders` | Passe une commande (`items` : `product_id` et `quantity`) | 201, 401, 404, 409, 422 |
+| `GET /orders` | Commandes de l'utilisateur, les plus récentes d'abord | 200, 401, 422 |
+| `GET /orders/{id}` | Une commande de l'utilisateur | 200, 401, 404, 422 |
 
-Toutes les réponses de `/auth/*` portent `Cache-Control: no-store`.
+`/auth/*`, `/orders*` et toute requête qui porte un en-tête `Authorization` répondent avec `Cache-Control: no-store`. Le catalogue public répond avec `Cache-Control: public, max-age=60`. Les montants sont des chaînes décimales (`"19.90"`), jamais des nombres à virgule flottante.
 
 ## Choix de sécurité
 
@@ -24,6 +31,17 @@ Ils répondent aux menaces M1 à M5 du [modèle de menaces](../../docs/security/
 - **Ralentissement progressif (constat 1) :** compteurs d'échecs par e-mail et par IP dans la table `login_throttle` (décision D7), partagée par tous les replicas. Après 5 échecs pour un e-mail, ou 20 pour une IP, chaque nouvel échec bloque la clé pendant 1 s, puis 2 s, 4 s, jusqu'à 15 minutes. Pendant le blocage, l'API répond 429 avec `Retry-After`, même avec le bon mot de passe. Les e-mails inconnus sont ralentis de la même façon. Une connexion réussie remet à zéro le compteur de l'e-mail, pas celui de l'IP. Les compteurs repartent de zéro une heure après le dernier échec. Les clés sont des HMAC : la table ne contient ni e-mail ni IP en clair.
 - **Événements :** `LoginSucceeded` et `LoginFailed` sont écrits en JSON dans le journal `secureshop.events`, au format du collecteur (`type`, `occurred_at`), sans donnée personnelle. L'envoi HTTP au collecteur viendra avec APP-005 (décision D8).
 - **Changement de mot de passe :** méthode `AuthService.change_password`, testée, sans endpoint pour l'instant (décision D9).
+
+Catalogue et commandes (APP-002), menaces M6 à M8 :
+
+- **Commandes d'autrui (M7) :** le propriétaire fait partie de chaque requête SQL (`WHERE id = … AND user_id = …`). La commande d'un autre client répond 404, comme une commande inexistante : l'API ne confirme même pas qu'elle existe.
+- **Injection SQL (M6) :** toutes les requêtes passent par l'ORM de SQLAlchemy, avec des paramètres liés. ruff (règle S608) et Bandit (B608) refusent une requête construite par concaténation. Les identifiants sont validés comme UUID avant toute requête.
+- **Prix et total :** le client n'envoie que des produits et des quantités ; tout autre champ est refusé (422). Le prix unitaire est lu en base et figé dans la ligne de commande, et le total est calculé par le serveur.
+- **Stock :** chaque ligne réserve son stock par un seul ordre `UPDATE … SET stock = stock - q WHERE stock >= q`, donc sans survente entre deux commandes simultanées. Les lignes sont traitées dans l'ordre des identifiants (pas d'interblocage) et la commande est annulée en entier si une ligne échoue : 409 pour un stock insuffisant, 404 pour un produit inconnu.
+- **Limites :** 50 lignes par commande, 100 exemplaires par produit, un produit par ligne ; pagination limitée à 100 éléments.
+- **Écriture du catalogue (décision D10) :** réservée aux rôles applicatifs `catalog-manager` et `admin` d'Entra ID. Tant qu'ID-008 n'a pas branché la validation de ces jetons (`app/staff.py`), toute écriture est refusée (401), y compris avec un jeton client. Les tests simulent les rôles pour vérifier le contrôle (403 pour `support`).
+- **Cycle de vie :** `Order.transition_to` applique les transitions de la figure 15 de l'architecture (`PENDING` → `PAID` ou `CANCELLED`, `PAID` → `SHIPPED` ou `CANCELLED`). Aucun endpoint ne change encore le statut : le paiement est hors périmètre.
+- **Événements :** `OrderCreated` est émis après la validation de la commande, sans donnée personnelle.
 
 ## Configuration
 
@@ -60,10 +78,16 @@ Les tests tournent sur un vrai PostgreSQL (`postgres:18.7-alpine3.25`), démarr�
 
 ```bash
 uv run alembic upgrade head      # avec SECURESHOP_DATABASE_URL défini
+uv run python -m app.seed        # catalogue de démonstration fictif (10 produits), rejouable sans doublon
 ```
+
+Les migrations : `0001` crée `users` et `login_throttle`, `0002` crée `products`, `orders` et `order_items`, avec des contraintes `CHECK` (prix positif, stock et total non négatifs, quantité positive, statut connu). Les tests vérifient `downgrade` puis `upgrade` des deux.
 
 ## Limites connues
 
 - Pas de vérification de l'adresse e-mail à l'inscription : c'est hors périmètre du projet.
 - Une rafale répartie sur de nombreuses IP et de nombreux comptes reste possible. La défense en profondeur passe par le rate limiting de Nginx et de Cloudflare (ANS-007, TF-007) et par l'alerte sur un pic de `LoginFailed` (K8S-006).
 - La table `login_throttle` n'est pas purgée automatiquement : une tâche de nettoyage des lignes de plus d'une heure est à prévoir avec K8S-001.
+- Le support et les administrateurs ne lisent pas encore les commandes des clients : il leur faut le jeton Entra ID d'ID-008.
+- Le catalogue public peut être servi avec 60 secondes de retard par un cache partagé, stock compris. Le stock réel est toujours vérifié à la commande. Le cache Redis (cache-aside) viendra avec APP-008.
+- Une commande `PENDING` jamais payée garde son stock réservé : l'expiration des commandes (figure 15) est à prévoir avec le paiement simulé.
