@@ -37,6 +37,15 @@ class Settings(BaseSettings):
     # waiting for the operating system's TCP timeout (more than a minute).
     db_connect_timeout_seconds: int = Field(default=2, ge=1, le=30)
 
+    # Redis cache of the catalogue (APP-008). Unset: cache disabled, the API reads
+    # PostgreSQL. Example: redis://api:<password>@redis:6379/0 (Kubernetes Secret, K8S-008).
+    redis_url: SecretStr | None = None
+    # Upper bound of the staleness of the catalogue when an invalidation is lost.
+    cache_ttl_seconds: int = Field(default=120, ge=1, le=300)
+    # Connection and command timeout: Redis answers in under a millisecond; past 100 ms it
+    # is unwell, and PostgreSQL answers instead.
+    redis_timeout_seconds: float = Field(default=0.1, gt=0, le=5)
+
     @field_validator("access_token_ttl_seconds")
     @classmethod
     def _short_lived_tokens(cls, value: int) -> int:

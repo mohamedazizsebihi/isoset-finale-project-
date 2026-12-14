@@ -381,6 +381,7 @@ flowchart TB
       <tr><td><code>apps/api-python/app/main.py</code>, <code>app/config.py</code></td><td>Client Redis créé au démarrage ; <code>redis_url</code>, <code>cache_ttl_seconds</code>, <code>redis_timeout_seconds</code>.</td></tr>
       <tr><td><code>apps/api-python/pyproject.toml</code>, <code>uv.lock</code></td><td><code>redis==8.1.0</code>.</td></tr>
       <tr><td><code>apps/api-python/tests/test_cache.py</code>, <code>tests/conftest.py</code></td><td>Tests sur un Redis en conteneur (testcontainers en local, service en CI).</td></tr>
+      <tr><td><code>apps/api-python/tests/test_auth.py</code></td><td>Le test d'APP-001 vérifiait que le module <code>redis</code> n'était jamais chargé ; il vérifie désormais la vraie propriété : l'authentification n'utilise pas Redis, et la révocation tient Redis en panne.</td></tr>
       <tr><td><code>.github/workflows/ci.yml</code></td><td>Service <code>redis:8.12.2-alpine3.23</code> dans le job python, comme PostgreSQL.</td></tr>
       <tr><td>README, <code>docs/versions.md</code>, <code>docs/backlog-status.md</code>, modèle de menaces</td><td>Documentation, versions, statut.</td></tr>
     </tbody>
@@ -399,6 +400,8 @@ flowchart TB
       <tr><td><code>test_update_invalidates_list_and_product</code>, <code>test_create_invalidates_list</code></td><td>Invalidation : le changement est visible tout de suite.</td></tr>
       <tr><td><code>test_api_works_when_redis_is_down</code></td><td>Redis arrêté : 200, données lues en base, erreur comptée.</td></tr>
       <tr><td><code>test_circuit_breaker_skips_redis_after_error</code></td><td>Après une erreur, Redis n'est plus interrogé pendant 5 s.</td></tr>
+      <tr><td><code>test_failed_write_is_counted_and_ignored</code></td><td>Une écriture refusée par Redis est comptée, sans erreur pour le client.</td></tr>
+      <tr><td><code>test_revocation_does_not_depend_on_redis</code> (APP-001, réécrit)</td><td>Le code d'authentification n'utilise ni Redis ni le cache, et une déconnexion reste effective quand Redis est en panne.</td></tr>
       <tr><td><code>test_no_personal_data_in_redis</code></td><td>Après inscription, connexion et commande : uniquement des clés <code>product…</code>, sans e-mail.</td></tr>
       <tr><td><code>test_unusual_pages_and_404_are_not_cached</code></td><td>Pollution du cache impossible.</td></tr>
       <tr><td><code>test_corrupted_entry_is_ignored</code></td><td>Une valeur invalide dans Redis est rejetée, la base répond.</td></tr>
@@ -421,8 +424,8 @@ flowchart TB
     </tbody>
   </table>
   <div class="box decision"><strong>Statut attendu</strong>
-    Les quatre critères se prouvent en CI : le ticket accepte « Redis en conteneur, en CI ». Le ticket peut donc passer à <strong>terminé</strong> après la fusion,
-    même si ses dépendances APP-002 et APP-003 attendent encore leur preuve du lab.</div>
+    Les quatre critères se prouvent en CI : le ticket accepte « Redis en conteneur, en CI ». La Definition of Done demande aussi que les tests passent dans le lab :
+    comme APP-001 à APP-004 (décision D4), le ticket passe donc à <strong>à vérifier</strong> après la fusion, jusqu'au déploiement de Redis dans le cluster (K8S-008).</div>
 </section>
 
 <section id="etapes">

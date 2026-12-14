@@ -36,6 +36,8 @@ UNMATCHED_ROUTE = "unmatched"
 OTHER_METHOD = "other"
 # From 5 ms to 2.5 s: the API answers in tens of milliseconds, a database outage in ~2 s.
 DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5)
+CACHE_ENTITIES = ("product_list", "product")
+CACHE_OPERATIONS = ("get", "set", "invalidate", "decode")
 _DB_UP_HELP = "1 if this pod reached PostgreSQL at the last scrape, 0 otherwise."
 
 DatabasePing = Callable[[], bool]
@@ -97,6 +99,28 @@ class ApiMetrics:
             registry=self.registry,
         )
         self.registry.register(_DatabaseCollector(db_ping))
+        # Redis cache of the catalogue (APP-008). Hit ratio: hits / (hits + misses).
+        self.cache_hits = Counter(
+            "cache_hits", "Reads served by Redis.", ["entity"], registry=self.registry
+        )
+        self.cache_misses = Counter(
+            "cache_misses",
+            "Reads absent from Redis, answered by PostgreSQL.",
+            ["entity"],
+            registry=self.registry,
+        )
+        self.cache_errors = Counter(
+            "cache_errors",
+            "Redis down, too slow, or an invalid cached value.",
+            ["operation"],
+            registry=self.registry,
+        )
+        # Every series exists from the start, at 0: rate() and alerts need no special case.
+        for entity in CACHE_ENTITIES:
+            self.cache_hits.labels(entity)
+            self.cache_misses.labels(entity)
+        for operation in CACHE_OPERATIONS:
+            self.cache_errors.labels(operation)
 
     def observe(self, method: str, route: str, status: int, seconds: float) -> None:
         method_label = method if method in KNOWN_METHODS else OTHER_METHOD

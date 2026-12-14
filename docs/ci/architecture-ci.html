@@ -280,10 +280,12 @@ flowchart LR
     direction LR
     c["checkout"] --> u["uv 0.13.15<br/>sans cache"] --> s["uv sync --locked<br/>Python 3.12.* lu dans pyproject.toml"] --> l["ruff check<br/>ruff format --check"] --> t["pytest<br/>couverture ≥ 70 %"]
     pg[("Service postgres:18.7-alpine3.25<br/>health-check pg_isready")]
+    rd[("Service redis:8.12.2-alpine3.23<br/>health-check redis-cli ping")]
     t -->|TEST_DATABASE_URL| pg
+    t -->|TEST_REDIS_URL| rd
   end
   </pre></div>
-  <p class="caption">Figure 5 — Le job python. La base est jetable, vide et n'existe que dans le runner : elle n'a pas besoin de mot de passe.</p>
+  <p class="caption">Figure 5 — Le job python. La base et Redis sont jetables, vides et n'existent que dans le runner : ils n'ont pas besoin de mot de passe.</p>
 </section>
 
 <section id="etapes">
@@ -369,6 +371,7 @@ flowchart LR
     <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
     <tbody>
       <tr><td>Service <code>postgres:18.7-alpine3.25</code></td><td>Démarre un vrai PostgreSQL à côté du job.</td><td>L'API utilise ce que SQLite ne sait pas faire (<code>ON CONFLICT</code>, <code>RETURNING</code>, contraintes <code>CHECK</code>, UUID). Un test vert sur SQLite pourrait cacher un bug de production. C'est la même image qu'en local.</td></tr>
+      <tr><td>Service <code>redis:8.12.2-alpine3.23</code></td><td>Démarre un vrai Redis à côté du job (depuis APP-008).</td><td>Les critères d'APP-008 demandent de prouver la réussite, l'absence, l'expiration et l'invalidation du cache sur un Redis en conteneur. Un faux Redis en mémoire ne prouverait ni les durées de vie ni le comportement du client.</td></tr>
       <tr><td>Authentification <code>trust</code></td><td>La base accepte les connexions sans mot de passe.</td><td>La base est jetable, vide et n'existe que dans le runner. Un mot de passe serait un faux secret, sans protection en plus.</td></tr>
       <tr><td>Health-check <code>pg_isready</code></td><td>Attend que PostgreSQL accepte les connexions.</td><td>Sans lui, les tests partiraient trop tôt et échoueraient au hasard.</td></tr>
       <tr><td>uv 0.13.15, sans cache</td><td>Installe le gestionnaire de paquets à une version exacte.</td><td>Même outil, même résolution à chaque run. Un cache partagé entre runs peut être empoisonné ; le gain ne serait que de quelques secondes.</td></tr>
@@ -540,7 +543,7 @@ flowchart LR
 </section>
 
 <footer>
-  Architecture de la CI de SecureShop · Version 1.2 · 14/12/2026 · Sources : <code>.github/workflows/ci.yml</code>, <code>.github/workflows/repo-checks.yml</code>,
+  Architecture de la CI de SecureShop · Version 1.3 · 14/12/2026 · Sources : <code>.github/workflows/ci.yml</code>, <code>.github/workflows/repo-checks.yml</code>,
   réglages de protection de <code>main</code> relevés sur GitHub, <code>docs/projet/ticket.md</code> (CI-001 à CI-004).
 </footer>
 </main>

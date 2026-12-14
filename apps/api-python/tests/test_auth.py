@@ -1,7 +1,6 @@
 """API tests of APP-001 on a real PostgreSQL: nominal and error cases."""
 
 import logging
-import sys
 
 import pytest
 from alembic import command
@@ -9,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, inspect, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import auth as auth_module
 from app.auth import AuthService
 from app.config import Settings
 from app.db import User
@@ -211,11 +211,16 @@ def test_logout_revokes_every_token_of_the_user(client: TestClient) -> None:
     assert client.get("/auth/me", headers=bearer(second)).status_code == 401
 
 
-def test_revocation_does_not_depend_on_redis(client: TestClient) -> None:
-    # The API has no Redis client at all: revocation is the token_version column (ADR-21),
-    # so it holds when Redis is stopped, evicts keys or is not deployed.
-    assert not any(name == "redis" or name.startswith("redis.") for name in sys.modules)
-    test_logout_revokes_the_token(client)
+def test_revocation_does_not_depend_on_redis(down_redis_client: TestClient) -> None:
+    # Revocation is the token_version column (ADR-21): the authentication code never
+    # touches Redis, which only caches the public catalogue (APP-008). So revocation holds
+    # when Redis is stopped, evicts keys or is not deployed.
+    used = {
+        getattr(item, "__module__", None) or getattr(item, "__name__", "")
+        for item in vars(auth_module).values()
+    }
+    assert not any(name.startswith(("redis", "app.cache")) for name in used)
+    test_logout_revokes_the_token(down_redis_client)
 
 
 def test_token_of_a_deleted_user_is_rejected(

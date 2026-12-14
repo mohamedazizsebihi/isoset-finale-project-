@@ -1,7 +1,8 @@
-"""Test fixtures: a real PostgreSQL, migrated with Alembic, and the API with overrides.
+"""Test fixtures: a real PostgreSQL, migrated with Alembic, a real Redis, and the API.
 
 The database comes from TEST_DATABASE_URL when set (CI service container), otherwise
-from a throwaway container started with testcontainers (Docker required).
+from a throwaway container started with testcontainers (Docker required). Redis likewise
+comes from TEST_REDIS_URL or from a container, started only by the tests that use it.
 """
 
 import os
@@ -16,6 +17,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from redis import Redis
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -27,11 +29,14 @@ from app.main import create_app
 from app.metrics import ping_database
 
 POSTGRES_IMAGE = "postgres:18.7-alpine3.25"
+REDIS_IMAGE = "redis:8.12.2-alpine3.23"
 # Test-only signing key: fake, never used outside the test suite.
 TEST_JWT_SECRET = "test-only-jwt-secret-not-used-anywhere-0123456789"
 API_DIR = Path(__file__).resolve().parents[1]
 # Nothing listens on port 1: the connection is refused at once, like a database that is down.
 UNREACHABLE_DATABASE_URL = "postgresql+psycopg://postgres@127.0.0.1:1/postgres"
+# Same for Redis: every command is refused at once, like a Redis that is down.
+UNREACHABLE_REDIS_URL = "redis://127.0.0.1:1/0"
 
 
 @pytest.fixture(scope="session")
@@ -66,14 +71,37 @@ def settings(database_url: str) -> Settings:
     return make_settings(database_url)
 
 
-def make_settings(database_url: str) -> Settings:
+def make_settings(database_url: str, **overrides: object) -> Settings:
     # Metrics on the loopback and a free port: tests never collide on port 9000.
-    return Settings(
-        database_url=database_url,
-        jwt_secret=TEST_JWT_SECRET,
-        metrics_host="127.0.0.1",
-        metrics_port=0,
-    )
+    values: dict[str, object] = {
+        "database_url": database_url,
+        "jwt_secret": TEST_JWT_SECRET,
+        "metrics_host": "127.0.0.1",
+        "metrics_port": 0,
+    }
+    return Settings(**(values | overrides))  # type: ignore[arg-type]
+
+
+@pytest.fixture(scope="session")
+def redis_url() -> Iterator[str]:
+    url = os.environ.get("TEST_REDIS_URL")
+    if url:
+        yield url
+        return
+    from testcontainers.community.redis import RedisContainer
+
+    with RedisContainer(REDIS_IMAGE) as container:
+        host = container.get_container_host_ip()
+        yield f"redis://{host}:{container.get_exposed_port(6379)}/0"
+
+
+@pytest.fixture
+def redis_client(redis_url: str) -> Iterator[Redis]:
+    """Direct access to the test Redis, emptied after each test."""
+    client = Redis.from_url(redis_url)
+    yield client
+    client.flushdb()
+    client.close()
 
 
 @pytest.fixture
@@ -150,6 +178,38 @@ def client(
     publisher: RecordingPublisher,
 ) -> Iterator[TestClient]:
     app = create_app(db_ping=lambda: ping_database(engine))
+    with running_client(configure_app(app, settings, session_factory, clock, publisher)) as c:
+        yield c
+
+
+@pytest.fixture
+def cached_client(
+    engine: Engine,
+    database_url: str,
+    redis_url: str,
+    redis_client: Redis,
+    session_factory: sessionmaker[Session],
+    clock: FakeClock,
+    publisher: RecordingPublisher,
+) -> Iterator[TestClient]:
+    """The API with its Redis cache enabled (APP-008)."""
+    app = create_app(db_ping=lambda: ping_database(engine))
+    settings = make_settings(database_url, redis_url=redis_url)
+    with running_client(configure_app(app, settings, session_factory, clock, publisher)) as c:
+        yield c
+
+
+@pytest.fixture
+def down_redis_client(
+    engine: Engine,
+    database_url: str,
+    session_factory: sessionmaker[Session],
+    clock: FakeClock,
+    publisher: RecordingPublisher,
+) -> Iterator[TestClient]:
+    """The API with a Redis URL configured, while Redis is down (APP-008)."""
+    app = create_app(db_ping=lambda: ping_database(engine))
+    settings = make_settings(database_url, redis_url=UNREACHABLE_REDIS_URL)
     with running_client(configure_app(app, settings, session_factory, clock, publisher)) as c:
         yield c
 

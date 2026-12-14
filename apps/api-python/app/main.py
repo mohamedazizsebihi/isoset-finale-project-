@@ -13,6 +13,7 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app import auth, catalog, health, orders
+from app.cache import ProductCache, connect
 from app.config import Settings, get_settings
 from app.db import get_engine
 from app.metrics import ApiMetrics, DatabasePing, metrics_middleware, ping_database
@@ -79,6 +80,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         get_settings, get_settings
     )
     settings = settings_provider()
+    if settings.redis_url is not None:
+        app.state.cache = ProductCache(
+            connect(settings.redis_url.get_secret_value(), settings.redis_timeout_seconds),
+            app.state.metrics,
+            ttl_seconds=settings.cache_ttl_seconds,
+        )
     server, thread = start_http_server(
         settings.metrics_port, addr=settings.metrics_host, registry=app.state.metrics.registry
     )
@@ -88,6 +95,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         app.state.ready = False
+        app.state.cache.close()
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
@@ -98,6 +106,8 @@ def create_app(*, db_ping: DatabasePing | None = None) -> FastAPI:
     # Not ready until the lifespan has run: /readyz answers 503 meanwhile.
     app.state.ready = False
     app.state.metrics = ApiMetrics(db_ping or _ping_configured_database)
+    # Disabled until the lifespan reads SECURESHOP_REDIS_URL (APP-008, decision D1).
+    app.state.cache = ProductCache(None, app.state.metrics, ttl_seconds=1)
     app.add_exception_handler(RequestValidationError, _validation_error)
     for error in DATABASE_UNAVAILABLE_ERRORS:
         app.add_exception_handler(error, _database_unavailable)
