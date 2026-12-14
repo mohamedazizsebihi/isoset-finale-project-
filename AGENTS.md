@@ -35,7 +35,7 @@ Ces décisions ne changent que par un nouvel ADR approuvé par le formateur. Les
 9. **Identité :** humains par fédération SAML d'Entra ID vers des rôles IAM du compte, avec MFA ; groupes plats, aucun utilisateur IAM ni clé longue durée ; garde-fous par la permission boundary `secureshop-guardrails` ; administration de `dev` par élévation temporaire sur le rôle `DevAdmin` ; CI par OIDC (ADR-6, 15, 23, qui remplace l'ADR-14 et une partie de l'ADR-16).
 10. **API du cluster :** jamais exposée ; joignable par le bastion ou par une redirection de port Session Manager, y compris pour la promotion vers `dev` (CI-004). IMDSv2 avec une limite de sauts à 1 sur les instances (ADR-23, qui remplace l'ADR-20 et garde son principe).
 
-**Offre gratuite :** n'active jamais AWS Organizations ni AWS Control Tower, qui feraient passer le compte en offre payante. N'utilise que des types d'instance éligibles au Free plan (ADR-23).
+**Offre gratuite :** le compte reste sur le Free plan. Avant de proposer un service, un réglage de compte ou une action de facturation, vérifie qu'il n'est pas dans la liste des déclencheurs de l'offre payante (ADR-23, section 1 : AWS Organizations, Control Tower, accord HIPAA ou SEC dans AWS Artifact, etc.). N'utilise que des types d'instance éligibles au Free plan.
 
 ## 3. La structure du dépôt
 
