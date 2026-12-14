@@ -1,45 +1,85 @@
 # Contrôles minimaux du dépôt (LAB-001), complétés par le pipeline de CI-001.
 # Contrôle obligatoire de la protection de main : jobs « pre-commit » et « gitleaks ».
+# Pourquoi un workflow à part : ces contrôles valent pour tout le dépôt, quel que soit
+# le code présent. Séparés de « ci », ils continuent de protéger main même si le
+# pipeline de tests est cassé ou en cours de modification.
 name: repo-checks
 
+# Pourquoi sur les Pull Requests : bloquer un problème avant qu'il n'arrive sur main.
+# Pourquoi aussi sur main : revérifier le résultat réel de la fusion (le squash crée un
+# nouveau commit) et garder un état de main toujours contrôlé.
 on:
   pull_request:
   push:
     branches: [main]
 
+# Pourquoi lecture seule : si une action tierce était compromise, le jeton GITHUB_TOKEN
+# ne pourrait ni pousser du code, ni modifier une release, ni toucher aux packages.
 permissions:
   contents: read
 
+# Pourquoi : un nouveau push rend le run précédent inutile. L'annuler économise les
+# minutes de runner et évite qu'un vieux run affiche son résultat sur un commit dépassé.
 concurrency:
   group: repo-checks-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Pourquoi rejouer les hooks en CI : en local, ils sont facultatifs (pre-commit install
+  # oublié, ou contourné par git commit --no-verify). Ici, personne ne peut y échapper.
   pre-commit:
+    # Pourquoi pas ubuntu-latest : cette étiquette change de version sans prévenir et
+    # peut casser la CI du jour au lendemain (règle : versions épinglées partout).
     runs-on: ubuntu-24.04
+    # Pourquoi : sans limite, un job bloqué tourne jusqu'à 6 heures.
     timeout-minutes: 15
     steps:
+      # Pourquoi persist-credentials: false : par défaut, le jeton est écrit dans
+      # .git/config, où n'importe quel outil lancé ensuite pourrait le lire et le voler.
+      # Pourquoi un SHA et non v7 : une étiquette peut être déplacée vers du code
+      # malveillant (attaque de tj-actions/changed-files en mars 2025) ; un SHA désigne
+      # un contenu qui ne peut plus changer. Le commentaire # v7.0.1 sert au lecteur.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Pourquoi 3.12 : la version de l'API (pyproject.toml). Fixée, elle évite qu'une
+      # nouvelle version de Python change le comportement des hooks.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      # Pourquoi une version exacte : deux runs du même commit doivent donner le même
+      # résultat. Pourquoi --no-cache-dir : le runner est jetable, un cache ne sert à rien.
       - name: Installer pre-commit
         run: python -m pip install --no-cache-dir "pre-commit==4.6.2"
+      # Pourquoi --all-files : en local, les hooks ne voient que les fichiers modifiés ;
+      # ici, on vérifie tout le dépôt, y compris un fichier ajouté avant les hooks.
+      # Pourquoi --show-diff-on-failure : savoir quoi corriger, pas seulement que ça échoue.
       - name: Lancer tous les hooks
         run: pre-commit run --all-files --show-diff-on-failure --color=always
 
-  # Le hook gitleaks ne lit que les fichiers en attente de commit : ce job scanne aussi
-  # l'historique des commits de la Pull Request (ou tout l'historique sur main).
+  # Pourquoi un second scan de secrets : le hook gitleaks ne lit que les fichiers en
+  # attente de commit. Un secret ajouté puis supprimé dans un commit suivant n'est plus
+  # dans les fichiers, mais il reste dans l'historique, public sur un dépôt public.
   gitleaks:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # Pourquoi fetch-depth: 0 : sans tout l'historique, le scan ne verrait que le
+      # dernier état des fichiers, donc pas le secret supprimé décrit ci-dessus.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Pourquoi seulement les commits de la PR : c'est rapide, et la PR n'est pas accusée
+      # d'un problème plus ancien. Pourquoi tout l'historique sur main : c'est le filet de
+      # sécurité, au cas où une règle de .gitleaks.toml aurait changé depuis.
+      # Pourquoi passer les SHA par env : un ${{ }} écrit dans run est collé dans le
+      # script avant son exécution ; une valeur contrôlée par un attaquant (titre, nom de
+      # branche) y deviendrait du code. Les SHA sont sûrs, mais la règle s'applique partout.
+      # Pourquoi -u : git refuse un dépôt qui appartient à un autre utilisateur, et
+      # gitleaks n'a pas besoin de root. Pourquoi --redact : le journal de la CI est public ;
+      # afficher le secret trouvé le publierait une seconde fois. Pourquoi --config :
+      # appliquer les mêmes règles (et les mêmes exceptions) qu'en local.
       - name: Scanner les commits
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

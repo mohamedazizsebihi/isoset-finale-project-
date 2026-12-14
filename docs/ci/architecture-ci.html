@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureShop — Architecture de la CI (ci et repo-checks)</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#1c2330; --muted:#5b6678; --card:#f5f7fa; --line:#dde3ea;
+    --accent:#2563eb; --accent-soft:#e8effd; --ok:#15803d; --warn:#b45309; --bad:#b91c1c;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f141b; --fg:#e6ebf2; --muted:#9aa6b8; --card:#171e28; --line:#2a3441;
+      --accent:#60a5fa; --accent-soft:#16233a; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  .layout{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}
+  nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;
+    padding:24px 18px;border-right:1px solid var(--line);background:var(--card)}
+  nav h1{font-size:1.05rem;margin:0 0 4px}
+  nav p{margin:0 0 18px;color:var(--muted);font-size:.85rem}
+  nav a{display:block;padding:5px 10px;margin:1px 0;border-radius:6px;
+    color:var(--fg);text-decoration:none;font-size:.9rem}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  nav .grp{margin:16px 0 4px;padding-left:10px;font-size:.72rem;text-transform:uppercase;
+    letter-spacing:.06em;color:var(--muted)}
+  main{padding:40px clamp(18px,4vw,56px);max-width:1180px}
+  header.hero{margin-bottom:32px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+  header.hero h1{font-size:2rem;margin:0 0 8px}
+  header.hero p{margin:0;color:var(--muted);max-width:75ch}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .badge{font-size:.78rem;padding:3px 10px;border-radius:999px;
+    background:var(--accent-soft);color:var(--accent);border:1px solid var(--line)}
+  section{margin:44px 0;scroll-margin-top:16px}
+  h2{font-size:1.5rem;margin:0 0 6px;padding-top:6px}
+  h3{font-size:1.1rem;margin:26px 0 8px}
+  p.lead{color:var(--muted);margin:0 0 16px;max-width:78ch}
+  .diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px;margin:14px 0 6px;overflow:auto;text-align:center}
+  .diagram pre.mermaid{margin:0;background:transparent;text-align:center;font-family:inherit;white-space:pre}
+  .caption{font-size:.85rem;color:var(--muted);margin:0 0 18px;text-align:center}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.92rem}
+  th,td{padding:8px 12px;border:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:var(--card);font-weight:600}
+  table.why td:first-child{width:24%}
+  table.why td:nth-child(2){width:30%}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;
+    background:var(--card);padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
+  .note{border-left:4px solid var(--accent);background:var(--accent-soft);
+    padding:10px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+  .note.warn{border-color:var(--warn)}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:14px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h4{margin:0 0 6px;font-size:1rem}
+  .card p,.card ul{margin:0;color:var(--muted);font-size:.9rem}
+  .card ul{padding-left:18px}
+  .kpi{font-size:1.6rem;font-weight:700;color:var(--fg);line-height:1.2}
+  .tag{display:inline-block;font-size:.76rem;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+  .tag.req{background:var(--ok);color:var(--bg);border-color:var(--ok)}
+  .tag.cond{color:var(--muted)}
+  .tag.next{background:var(--accent-soft);color:var(--accent)}
+  #mermaid-error{display:none;margin:0 0 24px}
+  footer{margin:60px 0 20px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:16px}
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+  }
+  @media print{ nav{display:none} .layout{display:block} .diagram{break-inside:avoid} }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav aria-label="Sommaire">
+  <h1>Architecture de la CI</h1>
+  <p>Workflows ci et repo-checks</p>
+  <div class="grp">Vue d'ensemble</div>
+  <a href="#ensemble">Les deux workflows</a>
+  <a href="#cycle">Cycle d'une Pull Request</a>
+  <div class="grp">Workflows</div>
+  <a href="#repo-checks">repo-checks</a>
+  <a href="#ci">ci : le graphe des jobs</a>
+  <a href="#jobs">Détail des jobs</a>
+  <a href="#etapes">Chaque étape, et pourquoi</a>
+  <div class="grp">Sécurité</div>
+  <a href="#protection">Protection de main</a>
+  <a href="#chaine">Sécurité de la chaîne</a>
+  <a href="#versions">Versions épinglées</a>
+  <div class="grp">Usage</div>
+  <a href="#local">En local et en CI</a>
+  <a href="#evolution">Évolution prévue</a>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>Architecture de la CI de SecureShop</h1>
+  <p>Deux workflows GitHub Actions contrôlent chaque Pull Request et chaque fusion sur <code>main</code> :
+    <strong>repo-checks</strong> (hooks et secrets, depuis LAB-001) et <strong>ci</strong> (qualité et tests par technologie, CI-001).
+    Trois de leurs jobs sont exigés par la protection de <code>main</code>. Aucun ne reçoit d'identifiant AWS : la CI ne crée jamais rien dans le cloud (ADR-23).</p>
+  <div class="badges">
+    <span class="badge">GitHub Actions</span><span class="badge">pre-commit</span><span class="badge">gitleaks</span>
+    <span class="badge">ruff</span><span class="badge">pytest</span><span class="badge">PostgreSQL</span>
+    <span class="badge">go vet</span><span class="badge">golangci-lint</span><span class="badge">Terraform</span>
+    <span class="badge">tflint</span><span class="badge">Ansible</span><span class="badge">Molecule</span>
+  </div>
+</header>
+
+<div id="mermaid-error" class="note warn" role="alert">
+  Les diagrammes n'ont pas pu être rendus (bibliothèque Mermaid inaccessible, probablement faute de connexion Internet).
+  Leur texte source reste lisible dans la page.
+</div>
+
+<section id="ensemble">
+  <h2>1. Les deux workflows</h2>
+  <p class="lead">Une Pull Request déclenche les deux workflows en parallèle, sur des runners éphémères. La protection de <code>main</code> n'attend que trois résultats :
+    <code>pre-commit</code>, <code>gitleaks</code> et <code>quality-gate</code>. Après la fusion, les deux workflows tournent de nouveau sur <code>main</code>.</p>
+  <div class="cols">
+    <div class="card"><h4>repo-checks</h4><div class="kpi">2 jobs</div><p>Hooks pre-commit et scan des secrets dans l'historique. Tourne toujours, quel que soit le code présent.</p></div>
+    <div class="card"><h4>ci</h4><div class="kpi">6 jobs</div><p>detect, quatre jobs par technologie (lancés seulement si leur code existe), puis la synthèse quality-gate.</p></div>
+    <div class="card"><h4>Contrôles requis</h4><div class="kpi">3</div><p><code>pre-commit</code>, <code>gitleaks</code>, <code>quality-gate</code>, sur une branche à jour avec <code>main</code>.</p></div>
+    <div class="card"><h4>Accès au cloud</h4><div class="kpi">Aucun</div><p>Jeton GitHub en lecture seule, aucun identifiant AWS, aucune ressource créée.</p></div>
+  </div>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  dev["Branche de ticket<br/>feat/APP-002-…"] -->|git push| pr["Pull Request"]
+  pr -->|pull_request| RC
+  pr -->|pull_request| CI
+  subgraph RC["Workflow repo-checks"]
+    pc["pre-commit"]
+    gl["gitleaks"]
+  end
+  subgraph CI["Workflow ci"]
+    det["detect"] --> py["python"]
+    det --> go["go"]
+    det --> tf["terraform"]
+    det --> an["ansible"]
+    py --> qg["quality-gate"]
+    go --> qg
+    tf --> qg
+    an --> qg
+  end
+  pc --> prot{"Protection de main<br/>3 contrôles requis<br/>branche à jour"}
+  gl --> prot
+  qg --> prot
+  prot -->|squash| main[("main")]
+  main -->|push| again["repo-checks et ci<br/>rejoués sur main"]
+  </pre></div>
+  <p class="caption">Figure 1 — Les deux workflows et les trois contrôles exigés par la protection de main.</p>
+</section>
+
+<section id="cycle">
+  <h2>2. Cycle d'une Pull Request</h2>
+  <p class="lead">Chaque ticket suit le même chemin, de la branche à la fusion. La fusion n'est possible que si les trois contrôles sont verts,
+    si la branche contient le dernier état de <code>main</code> et si toutes les conversations de revue sont résolues.</p>
+  <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  autonumber
+  actor D as Binôme
+  participant G as GitHub
+  participant R as Runner éphémère ubuntu-24.04
+  participant P as Protection de main
+  D->>G: push de la branche de ticket
+  D->>G: ouverture de la Pull Request
+  G->>R: repo-checks et ci, jeton en lecture seule
+  R->>R: detect, puis seulement les jobs dont le code existe
+  R-->>G: statuts pre-commit, gitleaks, quality-gate
+  G->>P: contrôles verts ? branche à jour ? conversations résolues ?
+  alt tout est conforme
+    P-->>D: fusion autorisée
+    D->>G: gh pr merge --squash --delete-branch
+    G->>R: repo-checks et ci rejoués sur le commit de main
+  else un contrôle échoue ou main a avancé
+    P-->>D: fusion bloquée
+    D->>G: correction, ou mise à jour de la branche
+    G->>R: nouveau run, l'ancien est annulé
+  end
+  </pre></div>
+  <p class="caption">Figure 2 — De la branche de ticket à main. Un nouveau push annule le run en cours (concurrency).</p>
+</section>
+
+<section id="repo-checks">
+  <h2>3. Workflow repo-checks</h2>
+  <p class="lead">Il existe depuis LAB-001, avant tout code. Séparé de <code>ci</code>, il continue de protéger <code>main</code> même si le pipeline de tests est cassé ou en cours de modification.</p>
+  <div class="diagram"><pre class="mermaid">
+flowchart TB
+  subgraph PC["Job pre-commit · 15 min max"]
+    direction TB
+    a1["checkout<br/>sans jeton persistant"] --> a2["Python 3.12"] --> a3["pre-commit 4.6.2"] --> a4["tous les hooks<br/>sur tous les fichiers"]
+  end
+  subgraph GL["Job gitleaks · 10 min max"]
+    direction TB
+    b1["checkout<br/>tout l'historique"] --> b2{"Pull Request ?"}
+    b2 -->|oui| b3["commits base..tête<br/>de la PR"]
+    b2 -->|non, main| b4["tout l'historique"]
+    b3 --> b5["gitleaks v8.30.1 en conteneur<br/>--redact"]
+    b4 --> b5
+  end
+  </pre></div>
+  <p class="caption">Figure 3 — Les deux jobs de repo-checks, tous deux exigés par la protection de main.</p>
+  <table>
+    <thead><tr><th>Job</th><th>Ce qu'il vérifie</th><th>Pourquoi en CI</th></tr></thead>
+    <tbody>
+      <tr><td><code>pre-commit</code> <span class="tag req">requis</span></td>
+        <td>Les hooks de <code>.pre-commit-config.yaml</code> : secrets, clés privées, gros fichiers, marqueurs de conflit, YAML valide, fin de fichier, espaces en fin de ligne.</td>
+        <td>En local, les hooks sont facultatifs : oubliés, ou contournés par <code>git commit --no-verify</code>. Ici, personne n'y échappe, et tout le dépôt est vérifié, pas seulement les fichiers modifiés.</td></tr>
+      <tr><td><code>gitleaks</code> <span class="tag req">requis</span></td>
+        <td>Les secrets dans l'historique des commits, avec les règles de <code>.gitleaks.toml</code>.</td>
+        <td>Le hook ne lit que les fichiers en attente de commit. Un secret ajouté puis supprimé reste dans l'historique, public sur un dépôt public. <code>--redact</code> évite de republier le secret dans le journal, lui aussi public.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="ci">
+  <h2>4. Workflow ci : le graphe des jobs</h2>
+  <p class="lead">Le dépôt se construit ticket par ticket : beaucoup de dossiers ne contiennent encore qu'un <code>.gitkeep</code>.
+    Le job <code>detect</code> repère le code présent, et chaque job ne tourne que si son code existe. Le pipeline est donc complet dès CI-001,
+    et un job s'active tout seul quand son code arrive, sans modifier le workflow.</p>
+  <div class="diagram"><pre class="mermaid">
+flowchart TB
+  det["detect<br/>repère le code présent"]
+  det -->|"pyproject.toml dans apps/api-python"| py["python<br/>ruff, pytest, PostgreSQL 18"]
+  det -->|"go.mod dans apps/collector-go"| go["go<br/>vet, test -race, golangci-lint"]
+  det -->|"*.tf dans infra/terraform"| tf["terraform<br/>fmt, validate, tflint, test"]
+  det -->|"*.yml dans ansible"| an["ansible<br/>ansible-lint, Molecule"]
+  py --> qg{"quality-gate<br/>if: always()"}
+  go --> qg
+  tf --> qg
+  an --> qg
+  det --> qg
+  qg -->|"success ou skipped partout"| ok(["vert : fusion possible"])
+  qg -->|"failure ou cancelled"| ko(["rouge : fusion bloquée"])
+  </pre></div>
+  <p class="caption">Figure 4 — Graphe du workflow ci. Aujourd'hui, python et go tournent ; terraform et ansible sont ignorés (skipped) faute de code.</p>
+  <div class="note"><strong>Pourquoi quality-gate et <code>always()</code> :</strong> la protection de <code>main</code> ne liste qu'un nom stable, donc ajouter ou renommer un job ne demande pas de la modifier.
+    Sans <code>always()</code>, quality-gate serait ignoré dès qu'un job échoue ; or GitHub compte un contrôle obligatoire ignoré comme réussi, et la fusion passerait.
+    Un job <code>skipped</code> est accepté (son code n'existe pas encore) ; un job <code>cancelled</code> est refusé (il n'a rien prouvé).</div>
+</section>
+
+<section id="jobs">
+  <h2>5. Détail des jobs</h2>
+  <p class="lead">Durées relevées sur les runs du 14/12/2026. Chaque job a une limite de temps : sans elle, un job bloqué tourne jusqu'à 6 heures.</p>
+  <table>
+    <thead><tr><th>Job</th><th>Statut</th><th>Étapes</th><th>Durée</th><th>Pourquoi ces choix</th></tr></thead>
+    <tbody>
+      <tr><td><code>detect</code></td><td><span class="tag">toujours</span></td>
+        <td>Cherche <code>pyproject.toml</code>, <code>go.mod</code>, <code>*.tf</code>, <code>*.yml</code>, cache <code>.terraform</code> exclu.</td><td>4 à 15 s</td>
+        <td>Un fichier précis est le signe d'un vrai code à tester, pas d'un dossier préparé.</td></tr>
+      <tr><td><code>python</code></td><td><span class="tag">actif</span></td>
+        <td><code>uv sync --locked</code> · <code>ruff check</code> et <code>ruff format --check</code> · <code>pytest --cov --cov-fail-under=70</code> sur le service PostgreSQL</td><td>35 à 45 s</td>
+        <td>Un vrai PostgreSQL, car SQLite ne reproduit pas <code>ON CONFLICT</code>, <code>RETURNING</code> ni les contraintes <code>CHECK</code>. <code>--locked</code> teste exactement les versions relues. Le seuil de 70 % est celui des critères d'acceptation, et il bloque.</td></tr>
+      <tr><td><code>go</code></td><td><span class="tag">actif</span></td>
+        <td><code>go vet</code> · <code>go test -race -cover</code> · golangci-lint (dont gosec, noctx, bodyclose)</td><td>45 s à 1 min 10</td>
+        <td>Le collecteur traite des requêtes en parallèle : <code>-race</code> détecte les courses de données invisibles dans un test ordinaire.</td></tr>
+      <tr><td><code>terraform</code></td><td><span class="tag cond">ignoré pour l'instant</span></td>
+        <td><code>fmt -check</code> · présence d'un <code>mock_provider</code> · <code>init -backend=false</code>, <code>validate</code>, <code>tflint</code>, <code>terraform test</code> par dossier</td><td>—</td>
+        <td>Sans provider simulé, <code>terraform test</code> créerait de vraies ressources AWS et consommerait les crédits : le job refuse avant tout test.</td></tr>
+      <tr><td><code>ansible</code></td><td><span class="tag cond">ignoré pour l'instant</span></td>
+        <td><code>ansible-lint</code> · <code>molecule test --all</code> (driver Docker)</td><td>—</td>
+        <td>Molecule applique chaque rôle deux fois dans un conteneur jetable pour prouver l'idempotence, sans toucher aux serveurs du lab.</td></tr>
+      <tr><td><code>quality-gate</code></td><td><span class="tag req">requis</span></td>
+        <td>Lit <code>needs.*.result</code> : refuse <code>failure</code> et <code>cancelled</code>.</td><td>2 à 5 s</td>
+        <td>Un seul nom stable pour la protection de <code>main</code> (voir la section 4).</td></tr>
+    </tbody>
+  </table>
+  <h3>Le job python en détail</h3>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph runner["Runner éphémère"]
+    direction LR
+    c["checkout"] --> u["uv 0.13.15<br/>sans cache"] --> s["uv sync --locked<br/>Python 3.12.* lu dans pyproject.toml"] --> l["ruff check<br/>ruff format --check"] --> t["pytest<br/>couverture ≥ 70 %"]
+    pg[("Service postgres:18.7-alpine3.25<br/>health-check pg_isready")]
+    t -->|TEST_DATABASE_URL| pg
+  end
+  </pre></div>
+  <p class="caption">Figure 5 — Le job python. La base est jetable, vide et n'existe que dans le runner : elle n'a pas besoin de mot de passe.</p>
+</section>
+
+<section id="etapes">
+  <h2>6. Chaque étape, et pourquoi</h2>
+  <p class="lead">Pour chaque étape des deux workflows : ce qu'elle fait, et la raison de sa présence. Les mêmes réponses figurent en commentaire dans
+    <code>ci.yml</code> et <code>repo-checks.yml</code>, au-dessus de chaque étape.</p>
+
+  <h3>Réglages communs aux deux workflows</h3>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td><code>on: pull_request</code></td><td>Lance le workflow à chaque push sur une Pull Request.</td><td>Pour bloquer un problème <strong>avant</strong> qu'il arrive sur <code>main</code>, quand il est encore facile à corriger.</td></tr>
+      <tr><td><code>on: push: main</code></td><td>Relance le workflow après chaque fusion.</td><td>Le squash crée un <strong>nouveau commit</strong>, jamais testé tel quel. On vérifie donc le résultat réel de la fusion, pour que <code>main</code> reste toujours contrôlé.</td></tr>
+      <tr><td><code>permissions: contents: read</code></td><td>Donne au jeton GitHub le droit de lire, et rien d'autre.</td><td>Aucun job n'a besoin d'écrire. Si une action tierce était piratée, le jeton ne pourrait ni pousser du code, ni modifier une release.</td></tr>
+      <tr><td><code>concurrency</code></td><td>Annule le run en cours quand un nouveau push arrive sur la même branche.</td><td>Le run précédent teste un commit dépassé : l'annuler économise les minutes de runner et évite un résultat trompeur.</td></tr>
+      <tr><td><code>runs-on: ubuntu-24.04</code></td><td>Fixe la version du système du runner.</td><td><code>ubuntu-latest</code> change de version sans prévenir et peut casser la CI du jour au lendemain, sans aucun changement de notre part.</td></tr>
+      <tr><td><code>timeout-minutes</code></td><td>Arrête un job qui dépasse sa durée maximale.</td><td>Sans limite, un job bloqué tourne jusqu'à 6 heures et consomme des minutes pour rien.</td></tr>
+      <tr><td><code>actions/checkout@&lt;SHA&gt;</code></td><td>Récupère le code, avec une action désignée par son SHA de commit.</td><td>Une étiquette comme <code>v7</code> peut être déplacée vers du code malveillant (attaque de tj-actions/changed-files, mars 2025). Un SHA désigne un contenu qui ne change plus jamais.</td></tr>
+      <tr><td><code>persist-credentials: false</code></td><td>N'écrit pas le jeton dans <code>.git/config</code>.</td><td>Sinon, tout outil lancé ensuite (linter, test, dépendance) pourrait lire le jeton et le voler.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>repo-checks · job pre-commit</h3>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td>Installer Python 3.12</td><td>Prépare Python pour lancer pre-commit.</td><td>C'est la version de l'API. Fixée, elle évite qu'un nouveau Python change le comportement des hooks.</td></tr>
+      <tr><td>Installer <code>pre-commit==4.6.2</code></td><td>Installe une version exacte de pre-commit, sans cache.</td><td>Deux runs du même commit doivent donner le même résultat. Le runner est jetable : un cache ne servirait à rien.</td></tr>
+      <tr><td><code>pre-commit run --all-files</code></td><td>Lance tous les hooks sur tous les fichiers du dépôt.</td><td>En local, les hooks sont facultatifs (oubliés, ou contournés par <code>git commit --no-verify</code>) et ne voient que les fichiers modifiés. Ici, personne n'y échappe et tout le dépôt est vérifié.</td></tr>
+      <tr><td><code>--show-diff-on-failure</code></td><td>Affiche ce que le hook voulait corriger.</td><td>Pour savoir <strong>quoi</strong> corriger, pas seulement que ça a échoué.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>repo-checks · job gitleaks</h3>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td>Checkout avec <code>fetch-depth: 0</code></td><td>Récupère tout l'historique Git, pas seulement le dernier commit.</td><td>Un secret ajouté puis supprimé n'est plus dans les fichiers, mais il reste dans l'historique, public sur un dépôt public. Sans l'historique, le scan ne le verrait pas.</td></tr>
+      <tr><td>Choisir la plage de commits</td><td>Sur une PR : ses seuls commits. Sur <code>main</code> : tout l'historique.</td><td>Sur une PR, c'est rapide et la PR n'est pas accusée d'un problème plus ancien. Sur <code>main</code>, c'est le filet de sécurité, au cas où une règle aurait changé.</td></tr>
+      <tr><td>SHA passés par <code>env:</code></td><td>Les SHA arrivent au script par des variables d'environnement.</td><td>Un <code>${{ }}</code> écrit dans <code>run:</code> est collé dans le script avant son exécution : une valeur contrôlée par un attaquant (titre, nom de branche) deviendrait du code. La règle s'applique partout, même aux valeurs sûres.</td></tr>
+      <tr><td>gitleaks v8.30.1 en conteneur, <code>-u</code></td><td>Lance gitleaks avec l'utilisateur du runner, pas root.</td><td>git refuse un dépôt qui appartient à un autre utilisateur, et gitleaks n'a pas besoin de root.</td></tr>
+      <tr><td><code>--redact</code></td><td>Masque le secret trouvé dans le journal.</td><td>Le journal de la CI est public : afficher le secret le publierait une seconde fois.</td></tr>
+      <tr><td><code>--config .gitleaks.toml</code></td><td>Applique le fichier de règles du dépôt.</td><td>Les mêmes règles et les mêmes exceptions qu'en local, donc le même résultat.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>ci · job detect</h3>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td>Chercher <code>pyproject.toml</code>, <code>go.mod</code>, <code>*.tf</code>, <code>*.yml</code></td><td>Écrit <code>python=true</code> ou <code>false</code>, etc., pour les jobs suivants.</td><td>Le dépôt se construit ticket par ticket. Lancer Terraform sur un dossier vide échouerait ou ne prouverait rien. Un fichier précis est le signe d'un vrai code à tester.</td></tr>
+      <tr><td>Exclure <code>.terraform</code></td><td>Ignore le cache local de Terraform.</td><td>Ce cache ne doit jamais activer un job à lui seul.</td></tr>
+      <tr><td><code>tee -a $GITHUB_OUTPUT</code></td><td>Transmet les valeurs aux jobs et les affiche.</td><td>Les jobs suivants lisent ces valeurs, et le journal montre pourquoi un job a tourné ou non.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>ci · job python</h3>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td>Service <code>postgres:18.7-alpine3.25</code></td><td>Démarre un vrai PostgreSQL à côté du job.</td><td>L'API utilise ce que SQLite ne sait pas faire (<code>ON CONFLICT</code>, <code>RETURNING</code>, contraintes <code>CHECK</code>, UUID). Un test vert sur SQLite pourrait cacher un bug de production. C'est la même image qu'en local.</td></tr>
+      <tr><td>Authentification <code>trust</code></td><td>La base accepte les connexions sans mot de passe.</td><td>La base est jetable, vide et n'existe que dans le runner. Un mot de passe serait un faux secret, sans protection en plus.</td></tr>
+      <tr><td>Health-check <code>pg_isready</code></td><td>Attend que PostgreSQL accepte les connexions.</td><td>Sans lui, les tests partiraient trop tôt et échoueraient au hasard.</td></tr>
+      <tr><td>uv 0.13.15, sans cache</td><td>Installe le gestionnaire de paquets à une version exacte.</td><td>Même outil, même résolution à chaque run. Un cache partagé entre runs peut être empoisonné ; le gain ne serait que de quelques secondes.</td></tr>
+      <tr><td><code>uv sync --locked</code></td><td>Installe exactement les versions de <code>uv.lock</code>.</td><td>Si <code>pyproject.toml</code> a changé sans <code>uv.lock</code>, le job échoue au lieu d'installer en silence d'autres versions que celles relues.</td></tr>
+      <tr><td><code>ruff check</code></td><td>Cherche les erreurs, les imports inutiles et les règles de sécurité.</td><td>La règle S608 refuse le SQL concaténé (injection SQL, critère d'APP-002). <code>--output-format=github</code> place chaque erreur sur la bonne ligne de la PR.</td></tr>
+      <tr><td><code>ruff format --check</code></td><td>Vérifie la mise en forme du code.</td><td>Une seule mise en forme : les revues ne montrent que les vrais changements.</td></tr>
+      <tr><td><code>pytest --cov --cov-fail-under=70</code></td><td>Lance les tests sur le PostgreSQL du service et mesure la couverture.</td><td>70 % est le seuil des critères d'acceptation. Il <strong>bloque</strong> la fusion au lieu d'être un chiffre qu'on regarde sans conséquence.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>ci · job go</h3>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td>Go 1.27.5, sans cache</td><td>Installe une version de correctif précise.</td><td><code>go.mod</code> ne fixe que 1.27. Les correctifs de sécurité de Go s'adoptent volontairement, par Pull Request.</td></tr>
+      <tr><td><code>go vet</code></td><td>Signale le code accepté par le compilateur mais presque toujours faux.</td><td>Format de <code>Printf</code> faux, verrou copié, code inatteignable : des bugs que la compilation laisse passer.</td></tr>
+      <tr><td><code>go test -race -cover</code></td><td>Lance les tests avec le détecteur de courses de données.</td><td>Le collecteur traite des requêtes en parallèle. Une course de données ne se voit pas dans un test ordinaire et donne des bugs aléatoires en production.</td></tr>
+      <tr><td>golangci-lint v2.16.0</td><td>Lance les linters choisis dans <code>.golangci.yml</code>.</td><td>Des contrôles que <code>go vet</code> n'a pas : gosec (failles), noctx et bodyclose (requêtes sans délai ou connexions jamais fermées, qui épuisent le service sous charge).</td></tr>
+    </tbody>
+  </table>
+
+  <h3>ci · job terraform <span class="tag cond">ignoré pour l'instant</span></h3>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td>setup-terraform, <code>terraform_wrapper: false</code></td><td>Installe Terraform 1.15.9 sans le wrapper de l'action.</td><td>Le wrapper réécrit la sortie ; on garde la sortie et le code de retour d'origine, pour qu'une erreur fasse bien échouer l'étape.</td></tr>
+      <tr><td><code>terraform fmt -check</code></td><td>Vérifie la mise en forme de tous les fichiers.</td><td>Des revues sans changements de pure présentation.</td></tr>
+      <tr><td>Vérifier les <code>mock_provider</code></td><td>Refuse tout fichier de test sans provider simulé.</td><td><code>terraform test</code> crée de vraies ressources si un provider n'est pas simulé. Sans ce garde-fou, un test oublié créerait des ressources AWS et consommerait les crédits.</td></tr>
+      <tr><td><code>init -backend=false</code></td><td>Prépare chaque dossier sans contacter le backend S3.</td><td>Le backend exigerait des identifiants AWS, et <code>validate</code> n'a pas besoin de l'état.</td></tr>
+      <tr><td><code>validate</code>, <code>tflint</code>, <code>test</code> par dossier</td><td>Vérifie la syntaxe, puis ce qui échouerait à l'apply, puis lance les tests simulés.</td><td><code>validate</code> ne voit que la syntaxe et les types ; tflint repère un type d'instance inexistant ou une variable inutile. <code>set -euo pipefail</code> empêche la boucle de finir verte après une erreur.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>ci · job ansible <span class="tag cond">ignoré pour l'instant</span></h3>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td>Installer ansible-core, ansible-lint, Molecule</td><td>Installe des versions exactes.</td><td>Ansible change souvent ses règles et ses modules : sans versions fixes, un rôle vert hier pourrait échouer demain sans aucun changement.</td></tr>
+      <tr><td><code>ansible-lint</code></td><td>Contrôle les rôles et les playbooks.</td><td>Il refuse ce qui casse l'idempotence ou la sécurité : commande shell sans condition, droits de fichier oubliés, noms de modules abrégés.</td></tr>
+      <tr><td><code>molecule test --all</code></td><td>Applique chaque rôle dans un conteneur Docker jetable, deux fois.</td><td>La seconde passe doit ne rien changer : c'est la preuve d'idempotence demandée par le projet, sans toucher aux serveurs du lab.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>ci · job quality-gate</h3>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td><code>if: always()</code></td><td>Lance quality-gate même si un job a échoué.</td><td>Sinon il serait ignoré, et GitHub compte un contrôle obligatoire ignoré comme <strong>réussi</strong> : la fusion passerait.</td></tr>
+      <tr><td>Accepter <code>success</code> et <code>skipped</code></td><td>Un job ignoré ne fait pas échouer la synthèse.</td><td>Un job ignoré est un job dont le code n'existe pas encore.</td></tr>
+      <tr><td>Refuser <code>failure</code> et <code>cancelled</code></td><td>Tout autre résultat fait échouer quality-gate.</td><td>Un job annulé n'a rien prouvé.</td></tr>
+      <tr><td>Un seul nom requis</td><td>La protection de <code>main</code> n'exige que <code>quality-gate</code>.</td><td>Ajouter, renommer ou activer un job ne demande pas de modifier la protection.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="protection">
+  <h2>7. Protection de main</h2>
+  <p class="lead">Réglages relevés sur GitHub le 14/12/2026. Ils transforment les workflows en barrière : sans eux, un contrôle rouge ne serait qu'un avertissement.</p>
+  <table>
+    <thead><tr><th>Réglage</th><th>Valeur</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>Contrôles requis</td><td><code>pre-commit</code>, <code>gitleaks</code>, <code>quality-gate</code></td><td>Aucune fusion sans hooks, sans scan de secrets et sans tests verts.</td></tr>
+      <tr><td>Branche à jour (<code>strict</code>)</td><td>oui</td><td>Les contrôles portent sur le code tel qu'il sera après la fusion, pas sur une base dépassée. Une branche en retard doit être mise à jour, ce qui relance la CI.</td></tr>
+      <tr><td>Conversations résolues</td><td>oui</td><td>Une remarque de revue ne peut pas être oubliée.</td></tr>
+      <tr><td>Appliqué aux administrateurs</td><td>oui</td><td>Le propriétaire du dépôt passe lui aussi par une Pull Request.</td></tr>
+      <tr><td>Push forcé et suppression de main</td><td>interdits</td><td>L'historique de <code>main</code> ne peut être ni réécrit ni effacé.</td></tr>
+      <tr><td>Approbations requises</td><td>0</td><td>Décision D2 pour la solution de référence, menée seul ; les contrôles automatiques restent obligatoires.</td></tr>
+      <tr><td>Secret scanning et push protection</td><td>activés</td><td>Une seconde détection de secrets, côté GitHub, qui refuse le push avant même la CI.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="chaine">
+  <h2>8. Sécurité de la chaîne de CI</h2>
+  <p class="lead">La CI exécute du code à chaque push : elle est elle-même une cible. Chaque mesure répond à une menace précise.</p>
+  <table>
+    <thead><tr><th>Menace</th><th>Mesure</th><th>Où</th></tr></thead>
+    <tbody>
+      <tr><td>Une action tierce compromise utilise le jeton pour pousser du code</td><td><code>permissions: contents: read</code> : le jeton ne peut que lire</td><td>Les deux workflows</td></tr>
+      <tr><td>Une étiquette d'action (<code>v7</code>) déplacée vers du code malveillant, comme tj-actions/changed-files en mars 2025</td><td>Actions épinglées par SHA de commit, version en commentaire</td><td>Chaque <code>uses:</code></td></tr>
+      <tr><td>Un outil lancé après le checkout lit le jeton dans <code>.git/config</code></td><td><code>persist-credentials: false</code></td><td>Chaque checkout</td></tr>
+      <tr><td>Injection de commande par une valeur GitHub collée dans un script</td><td>Valeurs passées par <code>env:</code>, jamais <code>${{ }}</code> dans <code>run:</code></td><td>gitleaks, quality-gate</td></tr>
+      <tr><td>Cache empoisonné réutilisé par un autre run</td><td>Caches de uv et de Go désactivés, installation propre depuis les fichiers verrouillés</td><td>python, go</td></tr>
+      <tr><td>Image du runner modifiée sans prévenir</td><td><code>ubuntu-24.04</code>, jamais <code>ubuntu-latest</code></td><td>Tous les jobs</td></tr>
+      <tr><td>Secret republié dans le journal public de la CI</td><td><code>gitleaks --redact</code></td><td>gitleaks</td></tr>
+      <tr><td>Un test crée des ressources AWS ou consomme les crédits</td><td>Aucun identifiant AWS ; <code>init -backend=false</code> ; <code>mock_provider</code> exigé</td><td>terraform</td></tr>
+      <tr><td>Un job bloqué tourne des heures</td><td><code>timeout-minutes</code> sur chaque job ; <code>concurrency</code> annule les runs dépassés</td><td>Tous les jobs</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="versions">
+  <h2>9. Versions épinglées</h2>
+  <p class="lead">Deux runs du même commit doivent donner le même résultat : aucune version flottante, jamais <code>latest</code>. Une mise à jour passe par une Pull Request.</p>
+  <table>
+    <thead><tr><th>Élément</th><th>Version</th><th>Élément</th><th>Version</th></tr></thead>
+    <tbody>
+      <tr><td>Runner</td><td><code>ubuntu-24.04</code></td><td>actions/checkout</td><td>v7.0.1 (SHA)</td></tr>
+      <tr><td>pre-commit</td><td>4.6.2</td><td>actions/setup-python</td><td>v7.1.0 (SHA)</td></tr>
+      <tr><td>gitleaks (image)</td><td>v8.30.1</td><td>astral-sh/setup-uv</td><td>v10.4.2 (SHA)</td></tr>
+      <tr><td>Python</td><td>3.12</td><td>uv</td><td>0.13.15</td></tr>
+      <tr><td>PostgreSQL (service)</td><td><code>18.7-alpine3.25</code></td><td>actions/setup-go</td><td>v7.1.0 (SHA)</td></tr>
+      <tr><td>Go</td><td>1.27.5</td><td>golangci-lint</td><td>v2.16.0, action v9.3.0 (SHA)</td></tr>
+      <tr><td>Terraform</td><td>1.15.9</td><td>tflint</td><td>v0.66.0</td></tr>
+      <tr><td>hashicorp/setup-terraform</td><td>v4.0.1 (SHA)</td><td>setup-tflint</td><td>v6.3.2 (SHA)</td></tr>
+      <tr><td>ansible-core / ansible-lint</td><td>2.22.1 / 26.11.1</td><td>Molecule / plugins</td><td>26.12.0 / 26.11.0</td></tr>
+      <tr><td>Hooks pre-commit-hooks</td><td>v6.0.0</td><td>Hook gitleaks</td><td>v8.30.1</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="local">
+  <h2>10. En local et en CI</h2>
+  <p class="lead">La CI rejoue les commandes que le binôme lance en local (AGENTS.md, section 4) : un contrôle vert en local doit l'être en CI.</p>
+  <table>
+    <thead><tr><th>Contrôle</th><th>En local (WSL2)</th><th>En CI</th><th>Différence</th></tr></thead>
+    <tbody>
+      <tr><td>Hooks</td><td><code>pre-commit run --all-files</code></td><td>job <code>pre-commit</code></td><td>Facultatif en local, obligatoire en CI</td></tr>
+      <tr><td>Secrets</td><td><code>gitleaks git .</code></td><td>job <code>gitleaks</code></td><td>Commits de la PR, ou tout l'historique sur main</td></tr>
+      <tr><td>API Python</td><td><code>uv run pytest --cov --cov-fail-under=70</code></td><td>job <code>python</code></td><td>PostgreSQL démarré par testcontainers en local, service du runner en CI</td></tr>
+      <tr><td>Collecteur Go</td><td><code>go test -race ./...</code>, <code>golangci-lint run</code></td><td>job <code>go</code></td><td>Aucune</td></tr>
+      <tr><td>Terraform</td><td><code>terraform validate</code>, <code>terraform test</code></td><td>job <code>terraform</code></td><td>Aucune : providers simulés des deux côtés</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="evolution">
+  <h2>11. Évolution prévue</h2>
+  <p class="lead">CI-001 pose le socle. Les tickets suivants ajoutent des jobs au workflow <code>ci</code> ; quality-gate les couvre sans changer la protection de <code>main</code>.</p>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  c1["CI-001 · fait<br/>qualité et tests"] --> c2["CI-002<br/>scans bloquants<br/>Bandit, Semgrep, Checkov,<br/>Hadolint, Trivy"]
+  c2 --> c3["CI-003<br/>build, publication GHCR par digest,<br/>déploiement dans k3d du runner"]
+  c3 --> c4["CI-004<br/>promotion vers dev<br/>OIDC et approbation manuelle"]
+  </pre></div>
+  <p class="caption">Figure 6 — Feuille de route de la CI.</p>
+  <table>
+    <thead><tr><th>Ticket</th><th>Ajout</th><th>Ce qui change dans la sécurité</th></tr></thead>
+    <tbody>
+      <tr><td>CI-002 <span class="tag next">à faire</span></td><td>Scans de sécurité bloquants sur sévérité critique, rapports publiés comme artefacts</td><td>Une CVE critique ou un secret factice fait échouer le pipeline.</td></tr>
+      <tr><td>CI-003 <span class="tag next">à faire</span></td><td>Images taguées par SHA, publiées sur GHCR, déployées dans un cluster k3d éphémère du runner</td><td>Seul le job de publication reçoit <code>packages: write</code> ; les tests dynamiques ne visent que le cluster du runner.</td></tr>
+      <tr><td>CI-004 <span class="tag next">à faire</span></td><td>Promotion du même digest vers <code>dev</code></td><td>Seul workflow à toucher AWS : rôle OIDC limité au dépôt et à l'environnement <code>dev</code>, approbation du formateur, aucune clé stockée.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  Architecture de la CI de SecureShop · Version 1.1 · 14/12/2026 · Sources : <code>.github/workflows/ci.yml</code>, <code>.github/workflows/repo-checks.yml</code>,
+  réglages de protection de <code>main</code> relevés sur GitHub, <code>docs/projet/ticket.md</code> (CI-001 à CI-004).
+</footer>
+</main>
+</div>
+
+<!-- Mermaid épinglé (version exacte et empreinte SRI). Chargé par un script en ligne, sans module : htmlpreview n'exécute que les scripts en ligne. -->
+<script>
+  (function () {
+    var errorBox = document.getElementById('mermaid-error');
+    function showError(e) {
+      console.error('Rendu Mermaid impossible :', e);
+      if (errorBox) { errorBox.style.display = 'block'; }
+    }
+    function render() {
+      var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      window.mermaid.initialize({
+        startOnLoad: false,
+        theme: dark ? 'dark' : 'default',
+        securityLevel: 'strict',
+        flowchart: { htmlLabels: true, curve: 'basis' },
+        sequence: { mirrorActors: false, useMaxWidth: true }
+      });
+      window.mermaid.run({ querySelector: 'pre.mermaid' }).catch(showError);
+    }
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js';
+    s.integrity = 'sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2';
+    s.crossOrigin = 'anonymous';
+    s.onload = function () { try { render(); } catch (e) { showError(e); } };
+    s.onerror = function () { showError('bibliothèque non chargée'); };
+    document.head.appendChild(s);
+  })();
+</script>
+</body>
+</html>
