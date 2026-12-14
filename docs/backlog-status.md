@@ -49,7 +49,7 @@ Titres et dépendances mis à jour le 12/12/2026 selon l'[ADR-23](adr/ADR-23-off
 | APP-005 | Émission d'événements par l'API | 2 | P1 | 3 | APP-001, APP-004 | Binôme | à faire |
 | APP-006 | Dockerfiles sécurisés | 3 | P0 | 5 | APP-002, APP-004 | Binôme | à faire |
 | APP-007 | Analyse statique et tests de charge | 4 | P1 | 3 | APP-006 | Binôme | à faire |
-| APP-008 | Cache Redis dans l'API | 3 | P1 | 5 | APP-002, APP-003 | Binôme | à faire |
+| APP-008 | Cache Redis dans l'API | 3 | P1 | 5 | APP-002, APP-003 | Binôme | à vérifier (critères prouvés en local et en CI sur un Redis en conteneur ; lab à venir avec K8S-008, décision D4) |
 | K8S-001 | Namespace, Deployments et Services | 3 | P0 | 5 | APP-006, TF-008 | Binôme | à faire |
 | K8S-002 | Configuration et secrets | 3 | P0 | 3 | K8S-001 | Binôme | à faire |
 | K8S-003 | Ingress avec Traefik | 3 | P0 | 3 | K8S-001 | Binôme | à faire |

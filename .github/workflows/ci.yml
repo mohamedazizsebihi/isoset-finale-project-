@@ -91,6 +91,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # Pourquoi un vrai Redis : les critères d'APP-008 demandent de prouver la réussite,
+      # l'absence, l'expiration et l'invalidation du cache sur un Redis en conteneur ; un
+      # faux Redis en mémoire ne prouverait ni les TTL ni le comportement du client.
+      # Pourquoi sans mot de passe : comme PostgreSQL, il est jetable et n'existe que dans
+      # ce runner. Le mot de passe et l'ACL de production arrivent avec K8S-008.
+      redis:
+        image: redis:8.12.2-alpine3.23
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,13 +130,14 @@ jobs:
         run: |
           uv run ruff check --output-format=github .
           uv run ruff format --check .
-      # Pourquoi TEST_DATABASE_URL : en local, testcontainers démarre PostgreSQL ; ici le
-      # service existe déjà, inutile de lancer Docker une seconde fois.
+      # Pourquoi TEST_DATABASE_URL et TEST_REDIS_URL : en local, testcontainers démarre
+      # PostgreSQL et Redis ; ici les services existent déjà, inutile de relancer Docker.
       # Pourquoi --cov-fail-under=70 : c'est le seuil des critères d'acceptation ; il bloque
       # la fusion au lieu d'être un chiffre qu'on regarde sans conséquence.
       - name: Tests et couverture
         env:
           TEST_DATABASE_URL: postgresql+psycopg://postgres@localhost:5432/postgres
+          TEST_REDIS_URL: redis://localhost:6379/0
         run: uv run pytest --cov --cov-fail-under=70
 
   go:

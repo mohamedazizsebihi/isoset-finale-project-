@@ -29,7 +29,7 @@ Ils répondent aux menaces M1 à M5 du [modèle de menaces](../../docs/security/
 
 - **Mots de passe :** hachés avec argon2id (profil RFC 9106 d'argon2-cffi), jamais journalisés ni renvoyés. Les erreurs 422 ne reprennent pas la valeur saisie.
 - **Jetons :** JWT HS256 signé par `SECURESHOP_JWT_SECRET` (32 octets au moins). L'algorithme est imposé par le serveur (`none` et les autres sont refusés). Signature, émetteur, audience, expiration et présence de chaque claim sont vérifiés.
-- **Révocation :** le jeton contient `token_version`, comparé à la colonne `users.token_version` à chaque requête. `/auth/logout` et un changement de mot de passe l'incrémentent. Elle ne dépend pas de Redis (ADR-21) : l'API n'a même pas de client Redis.
+- **Révocation :** le jeton contient `token_version`, comparé à la colonne `users.token_version` à chaque requête. `/auth/logout` et un changement de mot de passe l'incrémentent. Elle ne dépend pas de Redis (ADR-21) : le code d'authentification ne l'utilise jamais ; Redis ne sert qu'au cache du catalogue (APP-008).
 - **Énumération des comptes :** une connexion qui échoue répond toujours 401 `Invalid credentials`. Pour un e-mail inconnu, l'API vérifie quand même un hachage factice, pour que le temps de réponse ne trahisse rien. L'inscription répond 202 avec le même message, que l'adresse soit libre ou déjà prise, et ne modifie jamais un compte existant.
 - **Ralentissement progressif (constat 1) :** compteurs d'échecs par e-mail et par IP dans la table `login_throttle` (décision D7), partagée par tous les replicas. Après 5 échecs pour un e-mail, ou 20 pour une IP, chaque nouvel échec bloque la clé pendant 1 s, puis 2 s, 4 s, jusqu'à 15 minutes. Pendant le blocage, l'API répond 429 avec `Retry-After`, même avec le bon mot de passe. Les e-mails inconnus sont ralentis de la même façon. Une connexion réussie remet à zéro le compteur de l'e-mail, pas celui de l'IP. Les compteurs repartent de zéro une heure après le dernier échec. Les clés sont des HMAC : la table ne contient ni e-mail ni IP en clair.
 - **Événements :** `LoginSucceeded` et `LoginFailed` sont écrits en JSON dans le journal `secureshop.events`, au format du collecteur (`type`, `occurred_at`), sans donnée personnelle. L'envoi HTTP au collecteur viendra avec APP-005 (décision D8).
@@ -67,6 +67,18 @@ Le label `route` est le modèle de la route (`/orders/{order_id}`), jamais le ch
 
 Les règles d'alerte (`ApiDatabaseDown`, `ApiMetricsMissing`, `ApiHighErrorRate`) sont dans [`monitoring/alerts.yml`](monitoring/alerts.yml) ; K8S-006 les chargera dans Prometheus. Procédure de réponse : [runbook](../../docs/runbooks/api-base-indisponible.md).
 
+## Cache Redis (APP-008)
+
+Le catalogue public (`GET /products`, `GET /products/{id}`) est mis en cache dans Redis selon le schéma cache-aside : l'API lit Redis, sinon PostgreSQL, puis remplit Redis. Le cours et les décisions D1 à D6 sont dans le [plan d'APP-008](../../docs/plans/APP-008-plan.html).
+
+- **Facultatif :** sans `SECURESHOP_REDIS_URL`, le cache est désactivé et l'API lit PostgreSQL, comme avant.
+- **Clés :** `products:list:v1:g{génération}:{limit}:{offset}` pour une page, `product:v1:{id}` pour un produit, durée de vie de 120 s.
+- **Invalidation :** après chaque création ou modification validée en base, l'API incrémente `products:list:v1:gen`, ce qui rend toutes les pages invisibles d'un coup (sans `KEYS`), et supprime la clé du produit. Une commande n'invalide rien : le stock affiché peut avoir 120 s de retard, et le vrai contrôle reste l'`UPDATE … WHERE stock >= q`.
+- **Redis en panne :** délai de 100 ms, aucune nouvelle tentative, toute erreur traitée comme une absence ; après une erreur, Redis est ignoré 5 s (coupe-circuit). L'API répond normalement, depuis PostgreSQL.
+- **Rien de personnel :** seul le catalogue entre dans Redis ; ni commande, ni compte, ni jeton. Chaque valeur lue est revalidée par Pydantic : une valeur corrompue est ignorée.
+- **Clés bornées :** seules les pages de 20, 50 ou 100 produits, dans les 10 premières, sont mises en cache (30 clés de liste au plus) ; jamais une réponse 404.
+- **Métriques :** `cache_hits_total{entity}`, `cache_misses_total{entity}` (`product_list`, `product`) et `cache_errors_total{operation}` (`get`, `set`, `invalidate`, `decode`), sur le port 9000.
+
 ## Configuration
 
 Variables d'environnement, fournies par un Secret Kubernetes (K8S-002). Aucune valeur réelle dans le dépôt.
@@ -82,6 +94,9 @@ Variables d'environnement, fournies par un Secret Kubernetes (K8S-002). Aucune v
 | `SECURESHOP_METRICS_PORT` | non | `9000` | Port du serveur de métriques, distinct du port de l'API |
 | `SECURESHOP_METRICS_HOST` | non | `0.0.0.0` | Adresse d'écoute du serveur de métriques |
 | `SECURESHOP_DB_CONNECT_TIMEOUT_SECONDS` | non | `2` | Délai de connexion à PostgreSQL, au-delà duquel l'API répond 503 |
+| `SECURESHOP_REDIS_URL` | non | — | `redis://<utilisateur>:<mot de passe>@<hôte>:6379/0` ; absent : cache désactivé |
+| `SECURESHOP_CACHE_TTL_SECONDS` | non | `120` | Durée de vie des entrées du cache, de 1 à 300 s |
+| `SECURESHOP_REDIS_TIMEOUT_SECONDS` | non | `0.1` | Délai de connexion et de commande vers Redis |
 
 **Adresse IP du client :** derrière Nginx et Traefik, uvicorn doit lire `X-Forwarded-For` des seuls proxys de confiance. Sinon, toutes les requêtes semblent venir de Traefik et le ralentissement par IP bloque tout le monde à la fois. Lancement prévu dans le cluster (K8S-001) :
 
@@ -99,14 +114,14 @@ Sous Ubuntu (WSL2), dans ce dossier. [uv](https://docs.astral.sh/uv/) installe P
 export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/secureshop-api   # environnement hors de /mnt/c, plus rapide
 uv sync --locked
 uv run ruff check . && uv run ruff format --check .
-uv run pytest --cov --cov-fail-under=70     # démarre un PostgreSQL en conteneur (Docker requis)
+uv run pytest --cov --cov-fail-under=70     # démarre PostgreSQL et Redis en conteneur (Docker requis)
 uv run bandit -c pyproject.toml -r .
 # règles d'alerte : validation et tests, avec promtool dans un conteneur
 docker run --rm -v "$PWD/monitoring:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.17.0 check rules alerts.yml
 docker run --rm -v "$PWD/monitoring:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.17.0 test rules alerts_test.yml
 ```
 
-Les tests tournent sur un vrai PostgreSQL (`postgres:18.7-alpine3.25`), démarré par testcontainers. Pour en utiliser un autre (service du CI), définir `TEST_DATABASE_URL`. Le schéma est créé par les migrations Alembic, et un test vérifie `downgrade` puis `upgrade`.
+Les tests tournent sur un vrai PostgreSQL (`postgres:18.7-alpine3.25`), démarré par testcontainers. Pour en utiliser un autre (service du CI), définir `TEST_DATABASE_URL`. Les tests du cache utilisent de même un vrai Redis (`redis:8.12.2-alpine3.23`), ou celui de `TEST_REDIS_URL`. Le schéma est créé par les migrations Alembic, et un test vérifie `downgrade` puis `upgrade`.
 
 ```bash
 uv run alembic upgrade head      # avec SECURESHOP_DATABASE_URL défini
@@ -121,5 +136,6 @@ Les migrations : `0001` crée `users` et `login_throttle`, `0002` crée `product
 - Une rafale répartie sur de nombreuses IP et de nombreux comptes reste possible. La défense en profondeur passe par le rate limiting de Nginx et de Cloudflare (ANS-007, TF-007) et par l'alerte sur un pic de `LoginFailed` (K8S-006).
 - La table `login_throttle` n'est pas purgée automatiquement : une tâche de nettoyage des lignes de plus d'une heure est à prévoir avec K8S-001.
 - Le support et les administrateurs ne lisent pas encore les commandes des clients : il leur faut le jeton Entra ID d'ID-008.
-- Le catalogue public peut être servi avec 60 secondes de retard par un cache partagé, stock compris. Le stock réel est toujours vérifié à la commande. Le cache Redis (cache-aside) viendra avec APP-008.
+- Le catalogue public peut être servi avec du retard, stock compris : 60 s au plus par le cache partagé (Cloudflare, Nginx), 120 s au plus par Redis. Le stock réel est toujours vérifié à la commande.
+- Si Redis est injoignable au moment d'une modification du catalogue, l'invalidation est perdue : l'ancienne valeur reste servie jusqu'à la fin de sa durée de vie (120 s), et l'erreur est comptée dans `cache_errors_total{operation="invalidate"}`.
 - Une commande `PENDING` jamais payée garde son stock réservé : l'expiration des commandes (figure 15) est à prévoir avec le paiement simulé.

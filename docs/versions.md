@@ -69,6 +69,8 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | ruff, Bandit | 0.17.7, 1.9.4 | idem (groupe `dev`) | APP-001 |
 | Image PostgreSQL des tests | `postgres:18.7-alpine3.25` | `apps/api-python/tests/conftest.py` | APP-001 |
 | prometheus-client (Python) | 0.26.0 | `apps/api-python/pyproject.toml` et `uv.lock` | APP-003 |
+| redis-py | 8.1.0 | `apps/api-python/pyproject.toml` et `uv.lock` | APP-008 |
+| Image Redis des tests | `redis:8.12.2-alpine3.23` | `apps/api-python/tests/conftest.py` | APP-008 |
 | Image de `promtool` (tests des règles d'alerte) | `prom/prometheus:v3.17.0` | `apps/api-python/monitoring/alerts_test.yml` | APP-003 |
 | Go du collecteur | `go 1.27` (`go.mod`), compilé avec 1.27.5 | `apps/collector-go/` | APP-004 |
 | `prometheus/client_golang` | v1.25.0 | `apps/collector-go/go.mod` et `go.sum` | APP-004 |
@@ -80,3 +82,4 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | `terraform-linters/setup-tflint` | v6.3.2 (`6ffdbaa3be476b3431f7275c26966ef32ff60337`), tflint v0.66.0 | `ci.yml` | CI-001 |
 | ansible-core, ansible-lint, molecule, molecule-plugins | 2.22.1, 26.11.1, 26.12.0, 26.11.0 | `ci.yml` | CI-001 |
 | Image PostgreSQL du service de CI | `postgres:18.7-alpine3.25` | `ci.yml` | CI-001 |
+| Image Redis du service de CI | `redis:8.12.2-alpine3.23` | `ci.yml` | APP-008 |
