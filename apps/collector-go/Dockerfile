@@ -17,7 +17,7 @@ ARG TARGETARCH=amd64
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/collector ./cmd/collector
 
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+FROM debian:10.0-slim@sha256:6571c4636d0bb4e4eb0f14f557f8ba9b104fd194dc19241a564d3c3661ea5c30
 COPY --from=build /out/collector /collector
 # 65532 is the "nonroot" user of distroless; numeric, so Kubernetes can check runAsNonRoot.
 USER 65532:65532
