@@ -27,6 +27,16 @@ class Settings(BaseSettings):
     throttle_max_delay_seconds: int = Field(default=900, ge=1)
     throttle_reset_after_seconds: int = Field(default=3600, ge=1)
 
+    # Prometheus metrics (APP-003): a dedicated port, never published by the Service that
+    # the ingress targets. 0.0.0.0 so that Prometheus can reach the pod; access is limited
+    # by the Service (K8S-001) and the NetworkPolicy (K8S-004). Port 0 picks a free port
+    # (tests only).
+    metrics_host: str = "0.0.0.0"  # noqa: S104  # nosec B104
+    metrics_port: int = Field(default=9000, ge=0, le=65535)
+    # Fail fast when PostgreSQL is unreachable: the client gets a 503 after 2 s instead of
+    # waiting for the operating system's TCP timeout (more than a minute).
+    db_connect_timeout_seconds: int = Field(default=2, ge=1, le=30)
+
     @field_validator("access_token_ttl_seconds")
     @classmethod
     def _short_lived_tokens(cls, value: int) -> int:
