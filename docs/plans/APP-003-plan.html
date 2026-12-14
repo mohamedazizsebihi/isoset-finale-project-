@@ -112,7 +112,7 @@
   <h1>APP-003 — Sondes de santé et métriques</h1>
   <p>Ce document est à la fois le <strong>plan</strong> du ticket et un <strong>support de cours</strong>. Chaque choix technique est précédé
     de la notion qui le justifie : on peut le lire sans connaître Kubernetes ni Prometheus.</p>
-  <p>Statut : <span class="tag wait">plan à valider</span> · Priorité P1 · 2 points · Dépendance APP-002 <span class="tag ok">terminée</span> · Branche <code>feat/APP-003-sondes-metriques</code></p>
+  <p>Statut : <span class="tag ok">plan validé le 14/12/2026 (D1 à D4)</span> · Priorité P1 · 2 points · Dépendance APP-002 <span class="tag ok">terminée</span> · Branche <code>feat/APP-003-sondes-metriques</code></p>
   <div class="badges">
     <span class="badge">FastAPI</span><span class="badge">prometheus-client 0.26.0</span><span class="badge">Kubernetes probes</span>
     <span class="badge">Prometheus</span><span class="badge">Alerting</span><span class="badge">pytest</span>
@@ -150,7 +150,7 @@
 <!-- ============================================================ -->
 <section id="decisions">
   <h2>Décisions à valider</h2>
-  <p class="lead">Le ticket touche à la sécurité (exposition de <code>/metrics</code>) : rien ne sera codé avant ton accord sur ces quatre points.</p>
+  <p class="lead">Le ticket touche à la sécurité (exposition de <code>/metrics</code>) : ces quatre points ont été validés par le formateur le 14/12/2026, avant tout code.</p>
   <table>
     <thead><tr><th>#</th><th>Décision proposée</th><th>Alternative écartée</th><th>Pourquoi</th></tr></thead>
     <tbody>
@@ -328,7 +328,7 @@ flowchart LR
         labels: {severity: critical}
         annotations:
           summary: "L'API ne joint plus PostgreSQL"
-          runbook: "docs/runbooks/api-base-indisponible.md"
+          runbook_url: "…/docs/runbooks/api-base-indisponible.md"
       - alert: ApiHighErrorRate
         expr: |
           sum(rate(api_http_requests_total{status=~"5.."}[5m]))
@@ -340,6 +340,7 @@ flowchart LR
     <tbody>
       <tr><td><code>for: 2m</code></td><td>Un redémarrage de PostgreSQL de 20 secondes ne doit réveiller personne. Une alerte qui sonne pour rien finit ignorée (fatigue d'alerte).</td></tr>
       <tr><td><code>max(api_db_up) == 0</code></td><td>Alerte seulement si <em>aucun</em> pod ne joint la base : un seul pod en difficulté relève d'un autre problème.</td></tr>
+      <tr><td><code>ApiMetricsMissing</code> : <code>absent(api_db_up)</code></td><td>Si plus aucun pod n'est lu, <code>api_db_up</code> disparaît et <code>ApiDatabaseDown</code> ne peut plus sonner : cette troisième règle couvre ce silence.</td></tr>
       <tr><td>Lien vers un runbook</td><td>La personne réveillée à 3 h sait quoi vérifier, dans quel ordre, sans improviser.</td></tr>
       <tr><td>Test avec <code>promtool test rules</code></td><td>On simule des séries (« base à 0 pendant 3 minutes ») et on vérifie que l'alerte se déclenche, et qu'elle ne se déclenche pas pour 1 minute.</td></tr>
     </tbody>
@@ -453,7 +454,7 @@ readinessProbe: {httpGet: {path: /readyz,  port: http}, periodSeconds: 5,  failu
       <tr><td><code>test_healthz_ok_without_database</code></td><td>La liveness ne dépend de rien d'extérieur.</td></tr>
       <tr><td><code>test_readyz_stays_ready_when_database_is_down</code></td><td><strong>Critère 1</strong> : pas de panne en cascade.</td></tr>
       <tr><td><code>test_readyz_503_before_startup</code></td><td>Aucun trafic tant que l'application n'est pas initialisée.</td></tr>
-      <tr><td><code>test_db_up_metric_drops_to_zero_when_database_is_down</code></td><td>La panne est bien signalée par la métrique.</td></tr>
+      <tr><td><code>test_db_up_drops_to_zero_when_database_is_down</code></td><td>La panne est bien signalée par la métrique.</td></tr>
       <tr><td><code>test_products_503_with_retry_after_when_database_is_down</code></td><td>Décision D3 : 503 au lieu de 500.</td></tr>
       <tr><td><code>test_metrics_not_served_on_api_port</code></td><td><strong>Critère 2</strong>, partie code : <code>/metrics</code> renvoie 404 sur le port 8000.</td></tr>
       <tr><td><code>test_metrics_served_on_metrics_port</code></td><td>Le port 9000 répond au format Prometheus.</td></tr>
@@ -461,7 +462,7 @@ readinessProbe: {httpGet: {path: /readyz,  port: http}, periodSeconds: 5,  failu
       <tr><td><code>test_unknown_paths_grouped_as_unmatched</code></td><td>100 URL inventées ne créent qu'une série (leçon 4).</td></tr>
       <tr><td><code>test_probes_not_counted</code></td><td>Les sondes ne polluent pas les métriques.</td></tr>
       <tr><td><code>test_metrics_contain_no_personal_data</code></td><td>Après une connexion et une commande, ni e-mail ni identifiant ni jeton dans la sortie.</td></tr>
-      <tr><td><code>promtool test rules</code></td><td><code>ApiDatabaseDown</code> se déclenche après 2 min à 0, pas après 1 min.</td></tr>
+      <tr><td><code>promtool test rules</code></td><td><code>ApiDatabaseDown</code> se déclenche après 2 min à 0, pas pour une coupure d'une minute ni pour un seul pod ; <code>ApiMetricsMissing</code> et <code>ApiHighErrorRate</code> (9 % oui, 1 % non) sont testées aussi.</td></tr>
     </tbody>
   </table>
   <p>Contrôles lancés ensuite (AGENTS.md, section 4) : <code>ruff check</code>, <code>ruff format --check</code>, <code>pytest --cov --cov-fail-under=70</code>, <code>bandit -r .</code>,
@@ -490,7 +491,7 @@ readinessProbe: {httpGet: {path: /readyz,  port: http}, periodSeconds: 5,  failu
 <section id="etapes">
   <h2>Étapes de réalisation</h2>
   <ol class="steps">
-    <li><strong>Ton accord</strong> sur les décisions D1 à D4.</li>
+    <li><strong>Accord du formateur</strong> sur les décisions D1 à D4 (obtenu le 14/12/2026).</li>
     <li>Ajouter <code>prometheus-client==0.26.0</code>, régénérer <code>uv.lock</code>.</li>
     <li>Écrire les tests de <code>/healthz</code> et <code>/readyz</code>, puis <code>app/health.py</code> et le <em>lifespan</em>.</li>
     <li>Écrire les tests de métriques, puis <code>app/metrics.py</code> et le middleware.</li>
@@ -540,7 +541,7 @@ readinessProbe: {httpGet: {path: /readyz,  port: http}, periodSeconds: 5,  failu
 </section>
 
 <footer>
-  Plan d'APP-003 · Version 1.0 · 14/12/2026 · Sources : <code>docs/projet/ticket.md</code> (APP-003), <code>docs/projet/revue technique.md</code> (I15),
+  Plan d'APP-003 · Version 1.1 · 14/12/2026 · Sources : <code>docs/projet/ticket.md</code> (APP-003), <code>docs/projet/revue technique.md</code> (I15),
   <code>docs/projet/architecture.html</code> (WAF, ports, observabilité), code de <code>apps/api-python</code> après APP-002.
 </footer>
 </main>

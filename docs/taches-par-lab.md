@@ -313,7 +313,7 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 
 ### APP-003 — Sondes de santé et métriques · P1 · 2 pts
 
-- [ ] `/healthz` (liveness), `/readyz` (readiness, base joignable), `/metrics` (Prometheus)
+- [x] `/healthz` (liveness), `/readyz` (readiness : application initialisée, **sans dépendre de la base**, revue technique I15), `/metrics` (Prometheus, sur un port séparé)
 
 ### APP-004 — Service Go `collector` · P0 · 5 pts · sprint 1
 
