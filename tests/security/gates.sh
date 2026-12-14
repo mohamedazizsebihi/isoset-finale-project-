@@ -22,7 +22,8 @@ CHECKOV_IMAGE=${CHECKOV_IMAGE:-bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d818
 VULNERABLE_IMAGE=debian:10.0-slim@sha256:6571c4636d0bb4e4eb0f14f557f8ba9b104fd194dc19241a564d3c3661ea5c30
 REPO=$(git rev-parse --show-toplevel)
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+# Cleanup must never change the verdict: an explicit exit 1 above keeps its code.
+trap 'rm -rf "$WORK" 2>/dev/null || true' EXIT
 
 gitleaks_dir() {
   local dir=$1
@@ -34,9 +35,11 @@ gitleaks_dir() {
   fi
 }
 
+# Runs as the calling user, so the CVE database it downloads can be deleted afterwards.
 trivy_image() {
-  docker run --rm -v "$REPO/security:/cfg:ro" -v "${TRIVY_CACHE:-$WORK/trivy-cache}:/root/.cache/trivy" \
-    "$TRIVY_IMAGE" image --config /cfg/trivy-image.yaml --quiet "$1"
+  docker run --rm -u "$(id -u):$(id -g)" -v "$REPO/security:/cfg:ro" \
+    -v "${TRIVY_CACHE:-$WORK/trivy-cache}:/cache" \
+    "$TRIVY_IMAGE" image --config /cfg/trivy-image.yaml --cache-dir /cache --quiet "$1"
 }
 
 checkov_dir() {
