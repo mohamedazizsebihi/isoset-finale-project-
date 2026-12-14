@@ -1201,23 +1201,33 @@ flowchart TD
 </main>
 </div>
 
-<script type="module">
-  const errorBox = document.getElementById('mermaid-error');
-  try {
-    const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
-    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: dark ? 'dark' : 'default',
-      securityLevel: 'strict',
-      flowchart: { htmlLabels: true, curve: 'basis' },
-      sequence: { mirrorActors: false, useMaxWidth: true }
-    });
-    await mermaid.run({ querySelector: 'pre.mermaid' });
-  } catch (e) {
-    console.error('Rendu Mermaid impossible :', e);
-    errorBox.style.display = 'block';
-  }
+<!-- Mermaid épinglé (version exacte et empreinte SRI). Chargé par un script en ligne, sans module : htmlpreview n'exécute que les scripts en ligne. -->
+<script>
+  (function () {
+    var errorBox = document.getElementById('mermaid-error');
+    function showError(e) {
+      console.error('Rendu Mermaid impossible :', e);
+      if (errorBox) { errorBox.style.display = 'block'; }
+    }
+    function render() {
+      var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      window.mermaid.initialize({
+        startOnLoad: false,
+        theme: dark ? 'dark' : 'default',
+        securityLevel: 'strict',
+        flowchart: { htmlLabels: true, curve: 'basis' },
+        sequence: { mirrorActors: false, useMaxWidth: true }
+      });
+      window.mermaid.run({ querySelector: 'pre.mermaid' }).catch(showError);
+    }
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js';
+    s.integrity = 'sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2';
+    s.crossOrigin = 'anonymous';
+    s.onload = function () { try { render(); } catch (e) { showError(e); } };
+    s.onerror = function () { showError('bibliothèque non chargée'); };
+    document.head.appendChild(s);
+  })();
 </script>
 </body>
 </html>
