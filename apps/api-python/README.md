@@ -1,6 +1,6 @@
 # api-python
 
-API de la boutique SecureShop, en FastAPI : authentification des clients (APP-001), catalogue et commandes (APP-002).
+API de la boutique SecureShop, en FastAPI : authentification des clients (APP-001), catalogue et commandes (APP-002), sondes de santé et métriques (APP-003).
 
 ## Endpoints
 
@@ -17,6 +17,9 @@ API de la boutique SecureShop, en FastAPI : authentification des clients (APP-00
 | `POST /orders` | Passe une commande (`items` : `product_id` et `quantity`) | 201, 401, 404, 409, 422 |
 | `GET /orders` | Commandes de l'utilisateur, les plus récentes d'abord | 200, 401, 422 |
 | `GET /orders/{id}` | Une commande de l'utilisateur | 200, 401, 404, 422 |
+| `GET /healthz` | Sonde liveness : le processus répond | 200 |
+| `GET /readyz` | Sonde readiness : démarrage terminé (ne dépend pas de la base) | 200, 503 |
+| `GET /metrics` | Métriques Prometheus, **sur le port 9000 uniquement** | 200 |
 
 `/auth/*`, `/orders*` et toute requête qui porte un en-tête `Authorization` répondent avec `Cache-Control: no-store`. Le catalogue public répond avec `Cache-Control: public, max-age=60`. Les montants sont des chaînes décimales (`"19.90"`), jamais des nombres à virgule flottante.
 
@@ -43,6 +46,27 @@ Catalogue et commandes (APP-002), menaces M6 à M8 :
 - **Cycle de vie :** `Order.transition_to` applique les transitions de la figure 15 de l'architecture (`PENDING` → `PAID` ou `CANCELLED`, `PAID` → `SHIPPED` ou `CANCELLED`). Aucun endpoint ne change encore le statut : le paiement est hors périmètre.
 - **Événements :** `OrderCreated` est émis après la validation de la commande, sans donnée personnelle.
 
+## Sondes et métriques (APP-003)
+
+Le plan détaillé, rédigé comme un cours, est dans [`docs/plans/APP-003-plan.html`](../../docs/plans/APP-003-plan.html).
+
+- **`/healthz` (liveness) :** répond 200 dès que le processus tourne, sans rien vérifier d'extérieur. Kubernetes redémarre le conteneur si elle échoue ; redémarrer l'API ne réparerait pas la base.
+- **`/readyz` (readiness) :** 503 tant que le démarrage n'est pas terminé (configuration chargée, serveur de métriques à l'écoute), 200 ensuite, 503 de nouveau pendant l'arrêt.
+- **Panne de la base :** `/readyz` reste à 200. Tous les pods partagent la même base : s'il la vérifiait, ils quitteraient tous le Service en même temps et le site entier tomberait (panne en cascade, revue technique I15). Les routes qui lisent la base répondent 503 avec `Retry-After: 5` après 2 secondes au plus, et la panne se voit dans `api_db_up` et l'alerte `ApiDatabaseDown`. Testé par `tests/test_health.py`.
+- **Sondes asynchrones :** elles tournent sur la boucle d'événements, pas dans le pool de threads. Pendant une panne de base, ce pool se remplit de requêtes qui attendent une connexion ; une sonde synchrone attendrait derrière elles et ferait redémarrer le pod pour rien.
+- **`/metrics` sur un port séparé (9000) :** le port 8000 ne le sert pas (404). Le Service visé par l'ingress ne publiera que le port 8000 (K8S-001, K8S-003) : `/metrics` est injoignable depuis Internet par construction. La NetworkPolicy (K8S-004) et le WAF (ANS-007) ajoutent deux barrières.
+
+| Métrique | Type | Labels |
+|---|---|---|
+| `api_http_requests_total` | counter | `method`, `route`, `status` |
+| `api_http_request_duration_seconds` | histogram (5 ms à 2,5 s) | `method`, `route` |
+| `api_db_up` | gauge, mesurée par un `SELECT 1` à chaque scrape | — |
+| `process_*`, `python_*` | fournies par prometheus-client | — |
+
+Le label `route` est le modèle de la route (`/orders/{order_id}`), jamais le chemin reçu : toute 404 est comptée sous `unmatched` et toute méthode inconnue sous `other`. Un scanner ne peut donc pas créer de nouvelles séries, et aucun identifiant ni aucune donnée personnelle n'apparaît dans les métriques. Les sondes ne sont pas comptées.
+
+Les règles d'alerte (`ApiDatabaseDown`, `ApiMetricsMissing`, `ApiHighErrorRate`) sont dans [`monitoring/alerts.yml`](monitoring/alerts.yml) ; K8S-006 les chargera dans Prometheus. Procédure de réponse : [runbook](../../docs/runbooks/api-base-indisponible.md).
+
 ## Configuration
 
 Variables d'environnement, fournies par un Secret Kubernetes (K8S-002). Aucune valeur réelle dans le dépôt.
@@ -55,12 +79,17 @@ Variables d'environnement, fournies par un Secret Kubernetes (K8S-002). Aucune v
 | `SECURESHOP_JWT_AUDIENCE` | non | `secureshop-clients` | Claim `aud` |
 | `SECURESHOP_ACCESS_TOKEN_TTL_SECONDS` | non | `900` | Durée de vie des jetons, 900 au plus |
 | `SECURESHOP_THROTTLE_*` | non | voir `app/config.py` | Seuils et délais du ralentissement |
+| `SECURESHOP_METRICS_PORT` | non | `9000` | Port du serveur de métriques, distinct du port de l'API |
+| `SECURESHOP_METRICS_HOST` | non | `0.0.0.0` | Adresse d'écoute du serveur de métriques |
+| `SECURESHOP_DB_CONNECT_TIMEOUT_SECONDS` | non | `2` | Délai de connexion à PostgreSQL, au-delà duquel l'API répond 503 |
 
 **Adresse IP du client :** derrière Nginx et Traefik, uvicorn doit lire `X-Forwarded-For` des seuls proxys de confiance. Sinon, toutes les requêtes semblent venir de Traefik et le ralentissement par IP bloque tout le monde à la fois. Lancement prévu dans le cluster (K8S-001) :
 
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips <CIDR des pods Traefik>
 ```
+
+**Un seul processus par pod :** pas d'option `--workers`. Avec plusieurs processus, chacun aurait ses propres compteurs et Prometheus n'en lirait qu'un au hasard. On passe à l'échelle par le nombre de pods (HPA, K8S-006).
 
 ## Développement
 
@@ -72,6 +101,9 @@ uv sync --locked
 uv run ruff check . && uv run ruff format --check .
 uv run pytest --cov --cov-fail-under=70     # démarre un PostgreSQL en conteneur (Docker requis)
 uv run bandit -c pyproject.toml -r .
+# règles d'alerte : validation et tests, avec promtool dans un conteneur
+docker run --rm -v "$PWD/monitoring:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.17.0 check rules alerts.yml
+docker run --rm -v "$PWD/monitoring:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.17.0 test rules alerts_test.yml
 ```
 
 Les tests tournent sur un vrai PostgreSQL (`postgres:18.7-alpine3.25`), démarré par testcontainers. Pour en utiliser un autre (service du CI), définir `TEST_DATABASE_URL`. Le schéma est créé par les migrations Alembic, et un test vérifie `downgrade` puis `upgrade`.

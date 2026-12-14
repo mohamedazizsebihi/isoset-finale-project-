@@ -155,8 +155,12 @@ class OrderItem(Base):
 
 @lru_cache
 def get_engine() -> Engine:
-    url = get_settings().database_url.get_secret_value()
-    return create_engine(url, pool_pre_ping=True)
+    settings = get_settings()
+    return create_engine(
+        settings.database_url.get_secret_value(),
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": settings.db_connect_timeout_seconds},
+    )
 
 
 @lru_cache

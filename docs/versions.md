@@ -68,6 +68,8 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | pytest, pytest-cov, httpx, testcontainers | 9.2.0, 7.1.0, 0.29.0, 4.15.0 | idem (groupe `dev`) | APP-001 |
 | ruff, Bandit | 0.17.7, 1.9.4 | idem (groupe `dev`) | APP-001 |
 | Image PostgreSQL des tests | `postgres:18.7-alpine3.25` | `apps/api-python/tests/conftest.py` | APP-001 |
+| prometheus-client (Python) | 0.26.0 | `apps/api-python/pyproject.toml` et `uv.lock` | APP-003 |
+| Image de `promtool` (tests des règles d'alerte) | `prom/prometheus:v3.17.0` | `apps/api-python/monitoring/alerts_test.yml` | APP-003 |
 | Go du collecteur | `go 1.27` (`go.mod`), compilé avec 1.27.5 | `apps/collector-go/` | APP-004 |
 | `prometheus/client_golang` | v1.25.0 | `apps/collector-go/go.mod` et `go.sum` | APP-004 |
 | golangci-lint, govulncheck | 2.16.0, v1.11.0 | Poste | APP-004 |

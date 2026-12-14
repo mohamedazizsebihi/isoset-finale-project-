@@ -1,0 +1,97 @@
+# Tests des règles d'alerte, lancés par promtool dans un conteneur local :
+#   docker run --rm -v "$PWD/monitoring:/rules:ro" -w /rules --entrypoint promtool \
+#     prom/prometheus:v3.17.0 test rules alerts_test.yml
+# Chaque cas simule des séries minute par minute et vérifie quelles alertes sonnent.
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Les deux pods perdent la base à 1 min : en attente à 2 min, alerte à 3 min (for: 2m).
+  - interval: 1m
+    input_series:
+      - series: 'api_db_up{pod="api-1"}'
+        values: "1 0 0 0 0"
+      - series: 'api_db_up{pod="api-2"}'
+        values: "1 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ApiDatabaseDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ApiDatabaseDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "L'API ne joint plus PostgreSQL depuis 2 minutes"
+              runbook_url: "https://github.com/mohamedazizsebihi/isoset-finale-project-/blob/main/docs/runbooks/api-base-indisponible.md"
+
+  # Coupure d'une minute : la base revient avant la fin du délai, personne n'est réveillé.
+  - interval: 1m
+    input_series:
+      - series: 'api_db_up{pod="api-1"}'
+        values: "1 0 1 1 1"
+      - series: 'api_db_up{pod="api-2"}'
+        values: "1 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ApiDatabaseDown
+        exp_alerts: []
+
+  # Un seul pod ne joint plus la base : ce n'est pas une panne de la base.
+  - interval: 1m
+    input_series:
+      - series: 'api_db_up{pod="api-1"}'
+        values: "1 0 0 0 0 0"
+      - series: 'api_db_up{pod="api-2"}'
+        values: "1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ApiDatabaseDown
+        exp_alerts: []
+
+  # Plus aucune métrique de l'API : ApiMetricsMissing prend le relais.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="other"}'
+        values: "1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ApiMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Prometheus ne reçoit plus aucune métrique de l'API depuis 5 minutes"
+              runbook_url: "https://github.com/mohamedazizsebihi/isoset-finale-project-/blob/main/docs/runbooks/api-base-indisponible.md"
+
+  # 10 erreurs pour 100 succès par minute (9 %) : alerte.
+  - interval: 1m
+    input_series:
+      - series: 'api_http_requests_total{method="GET",route="/products",status="200"}'
+        values: "0+100x15"
+      - series: 'api_http_requests_total{method="GET",route="/products",status="503"}'
+        values: "0+10x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ApiHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Plus de 5 % des requêtes de l'API échouent (5xx) depuis 5 minutes"
+              runbook_url: "https://github.com/mohamedazizsebihi/isoset-finale-project-/blob/main/docs/runbooks/api-base-indisponible.md"
+
+  # 1 erreur pour 100 succès par minute (1 %) : pas d'alerte.
+  - interval: 1m
+    input_series:
+      - series: 'api_http_requests_total{method="GET",route="/products",status="200"}'
+        values: "0+100x15"
+      - series: 'api_http_requests_total{method="GET",route="/products",status="500"}'
+        values: "0+1x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ApiHighErrorRate
+        exp_alerts: []
