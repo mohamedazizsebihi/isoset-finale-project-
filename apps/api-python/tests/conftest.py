@@ -64,7 +64,7 @@ def settings(database_url: str) -> Settings:
 def session_factory(engine: Engine) -> Iterator[sessionmaker[Session]]:
     yield sessionmaker(bind=engine, expire_on_commit=False)
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE users, login_throttle"))
+        connection.execute(text("TRUNCATE order_items, orders, products, users, login_throttle"))
 
 
 class FakeClock:
