@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureShop — Plan d'APP-003 : sondes de santé et métriques</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#1c2330; --muted:#5b6678; --card:#f5f7fa; --line:#dde3ea;
+    --accent:#2563eb; --accent-soft:#e8effd; --ok:#15803d; --ok-soft:#e7f6ec;
+    --warn:#b45309; --warn-soft:#fdf3e4; --bad:#b91c1c; --bad-soft:#fdecec;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f141b; --fg:#e6ebf2; --muted:#9aa6b8; --card:#171e28; --line:#2a3441;
+      --accent:#60a5fa; --accent-soft:#16233a; --ok:#4ade80; --ok-soft:#12261a;
+      --warn:#fbbf24; --warn-soft:#2a2112; --bad:#f87171; --bad-soft:#2c1616;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  .layout{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
+  nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;
+    padding:24px 18px;border-right:1px solid var(--line);background:var(--card)}
+  nav h1{font-size:1.05rem;margin:0 0 4px}
+  nav p{margin:0 0 18px;color:var(--muted);font-size:.85rem}
+  nav a{display:block;padding:5px 10px;margin:1px 0;border-radius:6px;
+    color:var(--fg);text-decoration:none;font-size:.9rem}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  nav .grp{margin:16px 0 4px;padding-left:10px;font-size:.72rem;text-transform:uppercase;
+    letter-spacing:.06em;color:var(--muted)}
+  main{padding:40px clamp(18px,4vw,56px);max-width:1120px}
+  header.hero{margin-bottom:32px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+  header.hero h1{font-size:2rem;margin:0 0 8px}
+  header.hero p{margin:0 0 8px;color:var(--muted);max-width:75ch}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .badge{font-size:.78rem;padding:3px 10px;border-radius:999px;
+    background:var(--accent-soft);color:var(--accent);border:1px solid var(--line)}
+  section{margin:48px 0;scroll-margin-top:16px}
+  h2{font-size:1.5rem;margin:0 0 6px;padding-top:6px}
+  h3{font-size:1.12rem;margin:28px 0 8px}
+  p{max-width:80ch}
+  p.lead{color:var(--muted);margin:0 0 16px}
+  .diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px;margin:14px 0 6px;overflow:auto;text-align:center}
+  .diagram pre.mermaid{margin:0;background:transparent;text-align:center;font-family:inherit;white-space:pre}
+  .caption{font-size:.85rem;color:var(--muted);margin:0 0 18px;text-align:center;max-width:none}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.92rem}
+  th,td{padding:8px 12px;border:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:var(--card);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;
+    background:var(--card);padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
+  pre.code{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    overflow:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:12px 0}
+  pre.code code{background:none;border:0;padding:0;font-size:inherit}
+  .box{border-left:4px solid var(--accent);background:var(--accent-soft);
+    padding:10px 16px;border-radius:0 8px 8px 0;margin:16px 0;max-width:none}
+  .box > strong:first-child{display:block;margin-bottom:2px}
+  .box.retenir{border-color:var(--ok);background:var(--ok-soft)}
+  .box.piege{border-color:var(--bad);background:var(--bad-soft)}
+  .box.decision{border-color:var(--warn);background:var(--warn-soft)}
+  .box ul{margin:4px 0 0;padding-left:20px}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:14px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h4{margin:0 0 6px;font-size:1rem}
+  .card p,.card ul{margin:0;color:var(--muted);font-size:.92rem}
+  .card ul{padding-left:18px}
+  .tag{display:inline-block;font-size:.76rem;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+  .tag.ok{background:var(--ok);color:var(--bg);border-color:var(--ok)}
+  .tag.wait{background:var(--warn-soft);color:var(--warn)}
+  ol.steps{padding-left:22px}
+  ol.steps li{margin:6px 0}
+  #mermaid-error{display:none;margin:0 0 24px}
+  footer{margin:60px 0 20px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:16px}
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+  }
+  @media print{ nav{display:none} .layout{display:block} .diagram{break-inside:avoid} }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav aria-label="Sommaire">
+  <h1>Plan d'APP-003</h1>
+  <p>Sondes de santé et métriques</p>
+  <div class="grp">Le ticket</div>
+  <a href="#ticket">Ce que demande le ticket</a>
+  <a href="#decisions">Décisions à valider</a>
+  <div class="grp">Le cours</div>
+  <a href="#cours-sondes">1. Les sondes Kubernetes</a>
+  <a href="#cours-cascade">2. La panne en cascade</a>
+  <a href="#cours-prometheus">3. Prometheus et ses métriques</a>
+  <a href="#cours-cardinalite">4. Labels et cardinalité</a>
+  <a href="#cours-exposition">5. Ne pas exposer /metrics</a>
+  <a href="#cours-alerte">6. De la métrique à l'alerte</a>
+  <div class="grp">Le plan</div>
+  <a href="#conception">Conception</a>
+  <a href="#fichiers">Fichiers touchés</a>
+  <a href="#tests">Tests</a>
+  <a href="#criteres">Critères et preuves</a>
+  <a href="#etapes">Étapes de réalisation</a>
+  <a href="#hors">Hors périmètre</a>
+  <a href="#glossaire">Glossaire</a>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>APP-003 — Sondes de santé et métriques</h1>
+  <p>Ce document est à la fois le <strong>plan</strong> du ticket et un <strong>support de cours</strong>. Chaque choix technique est précédé
+    de la notion qui le justifie : on peut le lire sans connaître Kubernetes ni Prometheus.</p>
+  <p>Statut : <span class="tag wait">plan à valider</span> · Priorité P1 · 2 points · Dépendance APP-002 <span class="tag ok">terminée</span> · Branche <code>feat/APP-003-sondes-metriques</code></p>
+  <div class="badges">
+    <span class="badge">FastAPI</span><span class="badge">prometheus-client 0.26.0</span><span class="badge">Kubernetes probes</span>
+    <span class="badge">Prometheus</span><span class="badge">Alerting</span><span class="badge">pytest</span>
+  </div>
+</header>
+
+<div id="mermaid-error" class="box piege" role="alert">
+  Les diagrammes n'ont pas pu être rendus (bibliothèque Mermaid inaccessible, probablement faute de connexion Internet).
+  Leur texte source reste lisible dans la page.
+</div>
+
+<!-- ============================================================ -->
+<section id="ticket">
+  <h2>Ce que demande le ticket</h2>
+  <p class="lead">Extrait de <code>docs/projet/ticket.md</code>, reformulé.</p>
+  <div class="cols">
+    <div class="card"><h4><code>/healthz</code></h4><p>Le processus répond. Sert à Kubernetes pour savoir s'il faut <strong>redémarrer</strong> le conteneur.</p></div>
+    <div class="card"><h4><code>/readyz</code></h4><p>L'application est initialisée et peut servir. Sert à Kubernetes pour savoir s'il faut lui <strong>envoyer du trafic</strong>.</p></div>
+    <div class="card"><h4><code>/metrics</code></h4><p>Les compteurs au format Prometheus : requêtes, erreurs, latence, état de la base.</p></div>
+  </div>
+  <table>
+    <thead><tr><th>Critère d'acceptation</th><th>En une phrase</th></tr></thead>
+    <tbody>
+      <tr><td>Le comportement de <code>/readyz</code> en cas de panne de la base est documenté et testé (pas de panne en cascade).</td>
+        <td>Si PostgreSQL tombe, les pods de l'API restent « prêts » ; la panne se voit dans une métrique et déclenche une alerte.</td></tr>
+      <tr><td><code>/metrics</code> n'est pas exposé via l'ingress public.</td>
+        <td>Personne sur Internet ne doit pouvoir lire les métriques.</td></tr>
+    </tbody>
+  </table>
+  <div class="box piege"><strong>Contradiction entre documents</strong>
+    <code>docs/taches-par-lab.md</code> écrit « <code>/readyz</code> (readiness, base joignable) ». C'est exactement l'erreur corrigée par la revue technique (ligne I15) :
+    lier <code>/readyz</code> à la base provoque une panne en cascade. Le plan suit le ticket et la revue ; la ligne de <code>taches-par-lab.md</code> sera corrigée dans la même Pull Request.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="decisions">
+  <h2>Décisions à valider</h2>
+  <p class="lead">Le ticket touche à la sécurité (exposition de <code>/metrics</code>) : rien ne sera codé avant ton accord sur ces quatre points.</p>
+  <table>
+    <thead><tr><th>#</th><th>Décision proposée</th><th>Alternative écartée</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td><code>/metrics</code> servi sur un <strong>port séparé</strong> (9000), jamais sur le port 8000 de l'API.</td>
+        <td>Même port, avec un middleware qui refuse les requêtes venant de l'ingress.</td>
+        <td>Le Service que vise l'ingress n'ouvrira que le port 8000 : <code>/metrics</code> est injoignable par construction, pas par une règle qu'on peut oublier. Voir la <a href="#cours-exposition">leçon 5</a>.</td></tr>
+      <tr><td>D2</td><td><code>/readyz</code> ne contacte <strong>jamais</strong> la base. L'état de la base est publié par la métrique <code>api_db_up</code>.</td>
+        <td><code>/readyz</code> renvoie 503 quand la base ne répond pas.</td>
+        <td>Évite la panne en cascade. Voir la <a href="#cours-cascade">leçon 2</a>.</td></tr>
+      <tr><td>D3</td><td>Une base en panne renvoie <strong>503 avec <code>Retry-After</code></strong> au client, au lieu de l'erreur 500 actuelle.</td>
+        <td>Laisser l'erreur 500 non gérée.</td>
+        <td>500 veut dire « bug dans le code » ; 503 veut dire « indisponible, réessaie ». Les alertes et le client distinguent ainsi un bug d'une panne.</td></tr>
+      <tr><td>D4</td><td>Les règles d'alerte sont un fichier Prometheus dans <code>apps/api-python/monitoring/</code>, testé avec <code>promtool</code> dans un conteneur local épinglé. K8S-006 les chargera dans le cluster.</td>
+        <td>Écrire directement une ressource <code>PrometheusRule</code> dans <code>k8s/</code>.</td>
+        <td><code>k8s/base/</code> n'existe pas encore (K8S-001) et la ressource dépend d'un opérateur absent. Un fichier de règles simple se teste dès aujourd'hui.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="cours-sondes">
+  <h2>Leçon 1 — Les sondes Kubernetes</h2>
+  <p>Kubernetes ne sait rien de ton application. Pour décider quoi faire d'un conteneur, le <em>kubelet</em> (l'agent installé sur chaque nœud) l'interroge à intervalle régulier
+    par des requêtes HTTP : les <strong>sondes</strong> (<em>probes</em>). Il en existe trois, et chacune répond à une question différente.</p>
+  <table>
+    <thead><tr><th>Sonde</th><th>Question posée</th><th>Si elle échoue</th><th>Ce qu'elle doit vérifier</th></tr></thead>
+    <tbody>
+      <tr><td><strong>startup</strong></td><td>« As-tu fini de démarrer ? »</td><td>On attend encore, puis on redémarre si c'est trop long.</td><td>La même chose que liveness ; elle protège seulement un démarrage lent.</td></tr>
+      <tr><td><strong>liveness</strong> → <code>/healthz</code></td><td>« Es-tu encore vivant ? »</td><td>Le conteneur est <strong>tué et redémarré</strong>.</td><td>Uniquement le processus lui-même : il répond. Rien d'extérieur.</td></tr>
+      <tr><td><strong>readiness</strong> → <code>/readyz</code></td><td>« Peux-tu recevoir du trafic ? »</td><td>Le pod est <strong>retiré du Service</strong> : plus aucune requête ne lui arrive, mais il n'est pas redémarré.</td><td>Ce qui est propre à ce pod : initialisation terminée, configuration chargée.</td></tr>
+    </tbody>
+  </table>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  kubelet["kubelet<br/>(sur chaque nœud)"]
+  kubelet -->|"GET /healthz toutes les 10 s"| live{"répond 200 ?"}
+  live -->|non, 3 fois| restart["redémarre le conteneur"]
+  live -->|oui| rien1["rien"]
+  kubelet -->|"GET /readyz toutes les 5 s"| ready{"répond 200 ?"}
+  ready -->|non| out["pod retiré du Service<br/>(plus de trafic)"]
+  ready -->|oui| in["pod dans le Service<br/>(reçoit du trafic)"]
+  </pre></div>
+  <p class="caption">Figure 1 — Ce que fait le kubelet de chaque réponse.</p>
+  <div class="box retenir"><strong>À retenir</strong>
+    <ul>
+      <li>Une sonde liveness qui dépend de l'extérieur (base, cache, autre service) est un piège : redémarrer l'API ne répare pas la base, et les redémarrages en boucle aggravent la panne.</li>
+      <li>Une sonde readiness ne doit échouer que pour un problème <strong>propre à ce pod</strong>. Si tous les pods échouent en même temps pour la même cause, le Service n'a plus personne.</li>
+      <li>Les sondes doivent être <strong>rapides et sans effet de bord</strong> : elles tournent des milliers de fois par jour.</li>
+    </ul></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cours-cascade">
+  <h2>Leçon 2 — La panne en cascade</h2>
+  <p>Imaginons que <code>/readyz</code> vérifie la base. PostgreSQL redémarre pendant 30 secondes. Que se passe-t-il ?</p>
+  <div class="diagram"><pre class="mermaid">
+flowchart TB
+  subgraph mauvais["Mauvais : /readyz dépend de la base"]
+    direction TB
+    a1["PostgreSQL indisponible 30 s"] --> a2["/readyz échoue sur les 2 pods<br/>en même temps"]
+    a2 --> a3["Les 2 pods sont retirés du Service"]
+    a3 --> a4["Traefik n'a plus aucune cible :<br/>502 sur TOUTES les routes,<br/>même celles qui n'ont pas besoin de la base"]
+    a4 --> a5["La base revient, mais les pods<br/>ne reviennent qu'après plusieurs sondes"]
+  end
+  subgraph bon["Bon : /readyz indépendant, panne signalée"]
+    direction TB
+    b1["PostgreSQL indisponible 30 s"] --> b2["Les pods restent prêts"]
+    b2 --> b3["Routes qui lisent la base : 503 + Retry-After<br/>Catalogue : servi depuis le cache (APP-008)"]
+    b2 --> b4["api_db_up = 0 dans /metrics"]
+    b4 --> b5["Alerte ApiDatabaseDown<br/>après 2 minutes"]
+  end
+  </pre></div>
+  <p class="caption">Figure 2 — Même panne, deux conceptions. Avec « Mauvais », une panne partielle devient totale.</p>
+  <p>Le mot clé est <strong>dépendance partagée</strong> : tous les pods dépendent de la même base. Toute vérification de cette base fait échouer tous les pods <em>en même temps</em>,
+    ce qui transforme une panne partielle (« les commandes ne marchent plus ») en panne totale (« le site ne répond plus du tout »). C'est l'erreur I15 de la revue technique.</p>
+  <div class="box"><strong>Et le catalogue servi « depuis le cache » ?</strong>
+    Le ticket l'évoque, mais le cache Redis n'arrive qu'avec APP-008, qui dépend d'APP-003. Dans APP-003, une base en panne donne donc 503 sur le catalogue aussi.
+    La conception le prépare : les pods restent dans le Service, et APP-008 n'aura qu'à répondre depuis le cache au lieu de renvoyer 503.</div>
+  <div class="box retenir"><strong>À retenir</strong>
+    Une dépendance commune à tous les pods se <strong>surveille</strong> (métrique et alerte) ; elle ne se <strong>sonde</strong> pas. La sonde décide du routage, l'alerte prévient un humain.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cours-prometheus">
+  <h2>Leçon 3 — Prometheus et ses métriques</h2>
+  <p>Prometheus fonctionne en <strong>pull</strong> : c'est lui qui vient lire (<em>scrape</em>) une page texte, <code>/metrics</code>, sur chaque pod, toutes les 15 à 30 secondes.
+    L'application ne pousse rien : elle tient ses compteurs en mémoire et les présente quand on les lui demande.</p>
+  <pre class="code"><code># HELP api_http_requests_total Requêtes HTTP traitées.
+# TYPE api_http_requests_total counter
+api_http_requests_total{method="GET",route="/products",status="200"} 1842
+api_http_requests_total{method="POST",route="/orders",status="409"} 3
+# TYPE api_db_up gauge
+api_db_up 1</code></pre>
+  <h3>Les trois types utilisés</h3>
+  <table>
+    <thead><tr><th>Type</th><th>Comportement</th><th>Exemple dans APP-003</th><th>Question à laquelle il répond</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Counter</strong></td><td>Ne fait que monter (remis à zéro au redémarrage). On en lit la <em>vitesse</em> avec <code>rate()</code>.</td>
+        <td><code>api_http_requests_total</code></td><td>Combien de requêtes par seconde ? Quelle part d'erreurs ?</td></tr>
+      <tr><td><strong>Gauge</strong></td><td>Monte et descend : une valeur instantanée.</td>
+        <td><code>api_db_up</code> (1 ou 0)</td><td>La base répond-elle en ce moment ?</td></tr>
+      <tr><td><strong>Histogram</strong></td><td>Range chaque mesure dans des « seaux » (≤ 10 ms, ≤ 50 ms…). On en tire des percentiles.</td>
+        <td><code>api_http_request_duration_seconds</code></td><td>Quelle latence pour 95 % des requêtes (p95) ?</td></tr>
+    </tbody>
+  </table>
+  <h3>La méthode RED</h3>
+  <p>Pour un service qui reçoit des requêtes, trois mesures suffisent à savoir s'il va bien : <strong>R</strong>ate (le débit), <strong>E</strong>rrors (les erreurs), <strong>D</strong>uration (la latence).
+    Les deux métriques HTTP du plan couvrent exactement ces trois mesures ; <code>api_db_up</code> ajoute l'état de la seule dépendance critique.</p>
+  <div class="box retenir"><strong>À retenir</strong>
+    <ul>
+      <li>On ne stocke jamais un taux : on stocke un compteur, et Prometheus calcule le taux.</li>
+      <li>Une moyenne de latence cache les lenteurs ; un histogramme les montre (p95, p99).</li>
+      <li>Un nom de métrique dit l'unité : <code>_seconds</code>, <code>_bytes</code>, <code>_total</code> pour un compteur.</li>
+    </ul></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cours-cardinalite">
+  <h2>Leçon 4 — Labels et cardinalité</h2>
+  <p>Chaque combinaison de valeurs de labels crée une <strong>série</strong> distincte, que Prometheus garde en mémoire. Le nombre de séries s'appelle la <strong>cardinalité</strong>.</p>
+  <table>
+    <thead><tr><th>Label <code>route</code> rempli avec…</th><th>Exemple</th><th>Nombre de séries</th></tr></thead>
+    <tbody>
+      <tr><td>Le chemin brut de la requête</td><td><code>/orders/3f2a…</code>, <code>/orders/9b1c…</code>, <code>/wp-admin</code>, <code>/.env</code>…</td><td><strong>Illimité</strong> : une série par commande et par URL inventée</td></tr>
+      <tr><td>Le <em>modèle</em> de la route FastAPI</td><td><code>/orders/{order_id}</code></td><td>Une par route déclarée, environ 15</td></tr>
+      <tr><td>Une route inconnue (404)</td><td><code>unmatched</code></td><td>Une seule, quel que soit le nombre d'URL</td></tr>
+    </tbody>
+  </table>
+  <div class="box piege"><strong>Le piège, côté sécurité</strong>
+    Avec le chemin brut, un simple scanner qui essaie 100 000 URL crée 100 000 séries : la mémoire de Prometheus explose (déni de service par cardinalité),
+    et les identifiants de commandes se retrouvent dans les métriques. Le plan utilise donc le modèle de route et regroupe toutes les 404 sous <code>unmatched</code>.</div>
+  <div class="box retenir"><strong>À retenir</strong>
+    Un label ne prend que des valeurs d'une liste <strong>courte et connue d'avance</strong>. Jamais d'identifiant, d'e-mail, d'adresse IP ni de jeton dans un label.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cours-exposition">
+  <h2>Leçon 5 — Pourquoi <code>/metrics</code> ne doit pas être public</h2>
+  <p>Les métriques ne contiennent pas de secret, mais elles <strong>renseignent un attaquant</strong> : la liste des routes, le volume de commandes (information commerciale),
+    la mémoire utilisée, les erreurs en cours (le bon moment pour attaquer), parfois les versions des bibliothèques. C'est de la reconnaissance gratuite.</p>
+  <h3>Défense en profondeur : trois barrières indépendantes</h3>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  internet(["Internet"]) --> edge["Edge Nginx<br/>WAF : chemins /metrics,<br/>/healthz, /readyz bloqués"]
+  edge --> traefik["Traefik (ingress)"]
+  traefik -->|"Service api : port 8000 seulement"| api8000["Pod api<br/>port 8000 : API"]
+  prom["Prometheus<br/>(dans le cluster)"] -->|"port 9000"| api9000["Pod api<br/>port 9000 : /metrics"]
+  traefik -.-x|"aucune route,<br/>aucun port"| api9000
+  np["NetworkPolicy (K8S-004)<br/>port 9000 ouvert au seul<br/>namespace monitoring"] -.-> api9000
+  </pre></div>
+  <p class="caption">Figure 3 — Le port 9000 n'est atteignable que depuis Prometheus. Chaque barrière suffit seule ; ensemble, une erreur sur l'une ne suffit pas.</p>
+  <table>
+    <thead><tr><th>Barrière</th><th>Ticket</th><th>Ce qu'elle empêche</th></tr></thead>
+    <tbody>
+      <tr><td>Port séparé 9000, absent du Service visé par l'ingress</td><td><strong>APP-003</strong></td><td>Même une route d'ingress trop large (<code>/</code>) ne peut pas atteindre <code>/metrics</code>.</td></tr>
+      <tr><td>NetworkPolicy : 9000 ouvert au seul namespace de Prometheus</td><td>K8S-004</td><td>Un autre pod du cluster, compromis, ne peut pas lire les métriques.</td></tr>
+      <tr><td>Règle WAF de l'edge sur <code>/metrics</code>, <code>/healthz</code>, <code>/readyz</code></td><td>ANS-007 (WAF du lab) ; TF-007 (Cloudflare, sur <code>dev</code> si un domaine existe)</td><td>Bloque la requête avant même qu'elle entre dans le cluster.</td></tr>
+    </tbody>
+  </table>
+  <div class="box retenir"><strong>À retenir</strong>
+    « Inaccessible par construction » vaut mieux que « interdit par une règle » : une règle peut être oubliée ou mal écrite, un port qui n'est pas publié ne peut pas être atteint.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cours-alerte">
+  <h2>Leçon 6 — De la métrique à l'alerte</h2>
+  <p>Une métrique que personne ne regarde ne sert à rien la nuit. Une <strong>règle d'alerte</strong> est une requête PromQL évaluée en continu : quand elle reste vraie pendant
+    une durée donnée (<code>for</code>), Prometheus envoie l'alerte à Alertmanager, qui prévient un humain.</p>
+  <pre class="code"><code>groups:
+  - name: secureshop-api
+    rules:
+      - alert: ApiDatabaseDown
+        expr: max(api_db_up) == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "L'API ne joint plus PostgreSQL"
+          runbook: "docs/runbooks/api-base-indisponible.md"
+      - alert: ApiHighErrorRate
+        expr: |
+          sum(rate(api_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(api_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: {severity: warning}</code></pre>
+  <table>
+    <thead><tr><th>Élément</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td><code>for: 2m</code></td><td>Un redémarrage de PostgreSQL de 20 secondes ne doit réveiller personne. Une alerte qui sonne pour rien finit ignorée (fatigue d'alerte).</td></tr>
+      <tr><td><code>max(api_db_up) == 0</code></td><td>Alerte seulement si <em>aucun</em> pod ne joint la base : un seul pod en difficulté relève d'un autre problème.</td></tr>
+      <tr><td>Lien vers un runbook</td><td>La personne réveillée à 3 h sait quoi vérifier, dans quel ordre, sans improviser.</td></tr>
+      <tr><td>Test avec <code>promtool test rules</code></td><td>On simule des séries (« base à 0 pendant 3 minutes ») et on vérifie que l'alerte se déclenche, et qu'elle ne se déclenche pas pour 1 minute.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="conception">
+  <h2>Conception</h2>
+  <p class="lead">Ce qui sera codé, en appliquant les six leçons.</p>
+  <div class="diagram"><pre class="mermaid">
+flowchart TB
+  subgraph pod["Pod api-python (un processus uvicorn)"]
+    direction TB
+    subgraph p8000["Port 8000 — application FastAPI"]
+      mw["Middleware de mesure<br/>compte et chronomètre chaque requête<br/>label route = modèle de route"]
+      health["/healthz → 200 toujours<br/>/readyz → 200 si initialisée, sinon 503"]
+      routes["/auth, /products, /orders"]
+      err["OperationalError → 503 + Retry-After"]
+      mw --> routes
+      routes -.-> err
+    end
+    subgraph p9000["Port 9000 — serveur de métriques"]
+      metrics["/metrics<br/>registre dédié"]
+      dbcol["Collecteur api_db_up<br/>SELECT 1, délai 2 s,<br/>au moment du scrape"]
+      dbcol --> metrics
+    end
+    mw -->|incrémente| metrics
+  end
+  dbcol -->|TCP 5432| pg[("PostgreSQL")]
+  routes -->|TCP 5432| pg
+  </pre></div>
+  <p class="caption">Figure 4 — Les deux ports du pod. Les sondes ne touchent jamais la base ; seule la métrique api_db_up la contacte.</p>
+
+  <h3>Les endpoints</h3>
+  <table>
+    <thead><tr><th>Endpoint</th><th>Port</th><th>Réponse</th><th>Contacte la base ?</th><th>Compté dans les métriques ?</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /healthz</code></td><td>8000</td><td>200 <code>{"status":"ok"}</code></td><td>Non</td><td>Non (bruit des sondes)</td></tr>
+      <tr><td><code>GET /readyz</code></td><td>8000</td><td>200 <code>{"status":"ready"}</code> une fois le démarrage terminé ; 503 avant</td><td>Non</td><td>Non</td></tr>
+      <tr><td><code>GET /metrics</code></td><td>9000</td><td>Texte Prometheus</td><td>Oui, un <code>SELECT 1</code> par scrape</td><td>—</td></tr>
+      <tr><td><code>GET /metrics</code></td><td>8000</td><td>404</td><td>—</td><td>Oui, sous <code>unmatched</code></td></tr>
+    </tbody>
+  </table>
+  <p>Les deux sondes sont exclues du schéma OpenAPI et renvoient <code>Cache-Control: no-store</code> : un cache intermédiaire ne doit jamais répondre à la place du pod.</p>
+
+  <h3>Les métriques</h3>
+  <table>
+    <thead><tr><th>Nom</th><th>Type</th><th>Labels</th><th>Usage</th></tr></thead>
+    <tbody>
+      <tr><td><code>api_http_requests_total</code></td><td>Counter</td><td><code>method</code>, <code>route</code>, <code>status</code></td><td>Débit et taux d'erreurs (R et E)</td></tr>
+      <tr><td><code>api_http_request_duration_seconds</code></td><td>Histogram</td><td><code>method</code>, <code>route</code></td><td>Latence p95 (D), seaux de 5 ms à 2,5 s</td></tr>
+      <tr><td><code>api_db_up</code></td><td>Gauge</td><td>aucun</td><td>État de PostgreSQL vu par ce pod, et alerte</td></tr>
+      <tr><td><code>process_*</code>, <code>python_*</code></td><td>Divers</td><td>—</td><td>Mémoire, CPU, descripteurs de fichiers (fournis par la bibliothèque)</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Choix de réalisation, et pourquoi</h3>
+  <table>
+    <thead><tr><th>Choix</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>Bibliothèque officielle <code>prometheus-client==0.26.0</code>, épinglée</td><td>Format d'exposition garanti, aucun code maison à maintenir ; version exacte comme partout dans le projet.</td></tr>
+      <tr><td>Registre dédié, pas le registre global</td><td>Chaque test crée son application avec des compteurs neufs : pas de fuite d'un test à l'autre, pas d'erreur « métrique déjà enregistrée ».</td></tr>
+      <tr><td><code>api_db_up</code> calculé au moment du scrape, pas par une tâche de fond</td><td>Aucune boucle à démarrer ni à arrêter ; la base est sollicitée une fois par scrape (toutes les 15 à 30 s), pas à chaque sonde.</td></tr>
+      <tr><td>Délai de connexion de 2 s sur le moteur SQLAlchemy</td><td>Sans délai, une base injoignable bloque le scrape et les requêtes pendant plus d'une minute. Échouer vite permet de répondre 503 tout de suite.</td></tr>
+      <tr><td>Serveur de métriques démarré dans le <em>lifespan</em> FastAPI</td><td>Il naît et meurt avec l'application ; <code>/readyz</code> ne passe à 200 qu'une fois ce démarrage terminé.</td></tr>
+      <tr><td>Un seul processus uvicorn par pod</td><td>Avec plusieurs workers, chaque processus a ses propres compteurs et le scrape n'en lit qu'un. On passe à l'échelle par le nombre de pods (HPA), pas de workers.</td></tr>
+      <tr><td>Écoute sur <code>0.0.0.0</code> pour le port 9000, justifiée en commentaire pour Bandit (B104)</td><td>Dans un conteneur, écouter sur <code>127.0.0.1</code> rendrait le port injoignable pour Prometheus ; la protection vient du Service (K8S-001) et de la NetworkPolicy (K8S-004).</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Ce que deviendront les sondes dans K8S-001</h3>
+  <p>Pour mémoire, le Deployment les utilisera ainsi. Ce n'est pas dans APP-003, mais cela montre à quoi servent les endpoints.</p>
+  <pre class="code"><code>ports:
+  - {name: http, containerPort: 8000}
+  - {name: metrics, containerPort: 9000}
+startupProbe:   {httpGet: {path: /healthz, port: http}, periodSeconds: 2, failureThreshold: 30}
+livenessProbe:  {httpGet: {path: /healthz, port: http}, periodSeconds: 10, failureThreshold: 3}
+readinessProbe: {httpGet: {path: /readyz,  port: http}, periodSeconds: 5,  failureThreshold: 2}</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="fichiers">
+  <h2>Fichiers touchés</h2>
+  <table>
+    <thead><tr><th>Fichier</th><th>Changement</th></tr></thead>
+    <tbody>
+      <tr><td><code>apps/api-python/app/health.py</code></td><td>Nouveau : routes <code>/healthz</code> et <code>/readyz</code>.</td></tr>
+      <tr><td><code>apps/api-python/app/metrics.py</code></td><td>Nouveau : registre, métriques HTTP, collecteur <code>api_db_up</code>, middleware, démarrage du serveur sur le port 9000.</td></tr>
+      <tr><td><code>apps/api-python/app/main.py</code></td><td><em>Lifespan</em> (démarrage du serveur de métriques, état « prêt »), middleware de mesure, gestionnaire 503 pour la base.</td></tr>
+      <tr><td><code>apps/api-python/app/config.py</code></td><td><code>metrics_port</code> (9000 par défaut) et <code>db_connect_timeout_seconds</code> (2 par défaut).</td></tr>
+      <tr><td><code>apps/api-python/app/db.py</code></td><td>Délai de connexion passé au moteur.</td></tr>
+      <tr><td><code>apps/api-python/pyproject.toml</code>, <code>uv.lock</code></td><td>Ajout de <code>prometheus-client==0.26.0</code>.</td></tr>
+      <tr><td><code>apps/api-python/tests/test_health.py</code>, <code>tests/test_metrics.py</code></td><td>Nouveaux tests (section suivante).</td></tr>
+      <tr><td><code>apps/api-python/monitoring/alerts.yml</code>, <code>alerts_test.yml</code></td><td>Règles d'alerte et leurs tests <code>promtool</code>.</td></tr>
+      <tr><td><code>docs/runbooks/api-base-indisponible.md</code></td><td>Nouveau : que faire quand <code>ApiDatabaseDown</code> sonne.</td></tr>
+      <tr><td><code>apps/api-python/README.md</code></td><td>Endpoints, ports, comportement en cas de panne de la base.</td></tr>
+      <tr><td><code>docs/taches-par-lab.md</code></td><td>Correction de la ligne « <code>/readyz</code> (base joignable) ».</td></tr>
+      <tr><td><code>docs/versions.md</code>, <code>docs/backlog-status.md</code></td><td>Versions ajoutées (bibliothèque et image <code>prom/prometheus</code> pour <code>promtool</code>) ; statut du ticket.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="tests">
+  <h2>Tests</h2>
+  <p class="lead">Écrits en même temps que le code, sur le PostgreSQL de testcontainers en local et le service PostgreSQL en CI. La panne de base est simulée par un moteur pointant vers un port fermé.</p>
+  <table>
+    <thead><tr><th>Test</th><th>Ce qu'il prouve</th></tr></thead>
+    <tbody>
+      <tr><td><code>test_healthz_ok_without_database</code></td><td>La liveness ne dépend de rien d'extérieur.</td></tr>
+      <tr><td><code>test_readyz_stays_ready_when_database_is_down</code></td><td><strong>Critère 1</strong> : pas de panne en cascade.</td></tr>
+      <tr><td><code>test_readyz_503_before_startup</code></td><td>Aucun trafic tant que l'application n'est pas initialisée.</td></tr>
+      <tr><td><code>test_db_up_metric_drops_to_zero_when_database_is_down</code></td><td>La panne est bien signalée par la métrique.</td></tr>
+      <tr><td><code>test_products_503_with_retry_after_when_database_is_down</code></td><td>Décision D3 : 503 au lieu de 500.</td></tr>
+      <tr><td><code>test_metrics_not_served_on_api_port</code></td><td><strong>Critère 2</strong>, partie code : <code>/metrics</code> renvoie 404 sur le port 8000.</td></tr>
+      <tr><td><code>test_metrics_served_on_metrics_port</code></td><td>Le port 9000 répond au format Prometheus.</td></tr>
+      <tr><td><code>test_route_label_uses_route_template</code></td><td><code>/products/&lt;uuid&gt;</code> est compté sous <code>/products/{product_id}</code>.</td></tr>
+      <tr><td><code>test_unknown_paths_grouped_as_unmatched</code></td><td>100 URL inventées ne créent qu'une série (leçon 4).</td></tr>
+      <tr><td><code>test_probes_not_counted</code></td><td>Les sondes ne polluent pas les métriques.</td></tr>
+      <tr><td><code>test_metrics_contain_no_personal_data</code></td><td>Après une connexion et une commande, ni e-mail ni identifiant ni jeton dans la sortie.</td></tr>
+      <tr><td><code>promtool test rules</code></td><td><code>ApiDatabaseDown</code> se déclenche après 2 min à 0, pas après 1 min.</td></tr>
+    </tbody>
+  </table>
+  <p>Contrôles lancés ensuite (AGENTS.md, section 4) : <code>ruff check</code>, <code>ruff format --check</code>, <code>pytest --cov --cov-fail-under=70</code>, <code>bandit -r .</code>,
+    <code>semgrep</code>, <code>pre-commit run --all-files</code>, <code>gitleaks</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="criteres">
+  <h2>Critères et preuves</h2>
+  <table>
+    <thead><tr><th>Critère</th><th>Preuve</th><th>Qui</th><th>Quand</th></tr></thead>
+    <tbody>
+      <tr><td>Comportement de <code>/readyz</code> en cas de panne de la base documenté et testé</td>
+        <td>Test <code>test_readyz_stays_ready_when_database_is_down</code> vert en local et en CI ; section du README ; runbook</td><td>Agent</td><td>Dans la Pull Request</td></tr>
+      <tr><td><code>/metrics</code> non exposé via l'ingress public</td>
+        <td>Partie code : test <code>test_metrics_not_served_on_api_port</code> et port séparé. Partie déploiement : <code>curl</code> sur <code>/metrics</code> à travers l'edge du lab, qui doit renvoyer 403 ou 404</td>
+        <td>Agent, puis formateur</td><td>PR, puis après K8S-003 dans le lab</td></tr>
+    </tbody>
+  </table>
+  <div class="box decision"><strong>Conséquence sur le statut</strong>
+    La seconde preuve exige le lab : comme pour APP-002, le ticket passera à « à vérifier » après la fusion, et à « terminé » quand tu auras lancé, dans le lab,
+    <code>curl -s -o /dev/null -w '%{http_code}\n' https://&lt;edge-du-lab&gt;/metrics</code> (résultat attendu : <code>403</code> ou <code>404</code>).</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="etapes">
+  <h2>Étapes de réalisation</h2>
+  <ol class="steps">
+    <li><strong>Ton accord</strong> sur les décisions D1 à D4.</li>
+    <li>Ajouter <code>prometheus-client==0.26.0</code>, régénérer <code>uv.lock</code>.</li>
+    <li>Écrire les tests de <code>/healthz</code> et <code>/readyz</code>, puis <code>app/health.py</code> et le <em>lifespan</em>.</li>
+    <li>Écrire les tests de métriques, puis <code>app/metrics.py</code> et le middleware.</li>
+    <li>Écrire les tests de panne de base, puis le délai de connexion et le gestionnaire 503.</li>
+    <li>Écrire <code>alerts.yml</code> et ses tests, les lancer avec <code>promtool</code> dans un conteneur <code>prom/prometheus</code> épinglé.</li>
+    <li>Lancer tous les contrôles locaux et corriger jusqu'au vert.</li>
+    <li>Documentation : README, runbook, <code>taches-par-lab.md</code>, <code>versions.md</code>, <code>backlog-status.md</code>.</li>
+    <li>Ouvrir la Pull Request (ticket, changements, tests, critères et preuves, commande à lancer dans le lab), attendre la CI verte, fusionner ; ticket « à vérifier ».</li>
+  </ol>
+  <p>Commandes à lancer par toi : <strong>aucune</strong> pendant la réalisation. Une seule plus tard, dans le lab, pour la preuve du critère 2 (ci-dessus).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="hors">
+  <h2>Hors périmètre</h2>
+  <table>
+    <thead><tr><th>Sujet</th><th>Ticket</th></tr></thead>
+    <tbody>
+      <tr><td>Sondes dans le Deployment, ports du Service</td><td>K8S-001</td></tr>
+      <tr><td>Route de l'ingress limitée au port 8000</td><td>K8S-003</td></tr>
+      <tr><td>NetworkPolicy du port 9000</td><td>K8S-004</td></tr>
+      <tr><td>Installation de Prometheus et Alertmanager, chargement des règles, tableaux de bord</td><td>K8S-006</td></tr>
+      <tr><td>Catalogue servi depuis Redis pendant une panne de base</td><td>APP-008</td></tr>
+      <tr><td>Événements métier envoyés au collecteur</td><td>APP-005</td></tr>
+      <tr><td>Test de <code>promtool</code> dans la CI</td><td>CI-002 (avec les autres scans)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="glossaire">
+  <h2>Glossaire</h2>
+  <table>
+    <tbody>
+      <tr><th>Kubelet</th><td>Agent de Kubernetes sur chaque nœud ; il lance les conteneurs et exécute les sondes.</td></tr>
+      <tr><th>Sonde (probe)</th><td>Requête périodique du kubelet vers le conteneur pour décider de le redémarrer ou de lui envoyer du trafic.</td></tr>
+      <tr><th>Service</th><td>Adresse stable devant un groupe de pods ; seuls les pods « prêts » y reçoivent du trafic.</td></tr>
+      <tr><th>Scrape</th><td>Lecture périodique de <code>/metrics</code> par Prometheus.</td></tr>
+      <tr><th>Série</th><td>Une métrique avec une combinaison précise de valeurs de labels.</td></tr>
+      <tr><th>Cardinalité</th><td>Nombre de séries ; trop élevée, elle sature la mémoire de Prometheus.</td></tr>
+      <tr><th>p95</th><td>Latence sous laquelle se trouvent 95 % des requêtes.</td></tr>
+      <tr><th>Runbook</th><td>Procédure écrite à suivre quand une alerte sonne.</td></tr>
+      <tr><th>Lifespan</th><td>Code FastAPI exécuté au démarrage et à l'arrêt de l'application.</td></tr>
+      <tr><th>Panne en cascade</th><td>Une panne locale qui, par une dépendance commune, devient une panne générale.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  Plan d'APP-003 · Version 1.0 · 14/12/2026 · Sources : <code>docs/projet/ticket.md</code> (APP-003), <code>docs/projet/revue technique.md</code> (I15),
+  <code>docs/projet/architecture.html</code> (WAF, ports, observabilité), code de <code>apps/api-python</code> après APP-002.
+</footer>
+</main>
+</div>
+
+<!-- Mermaid épinglé (version exacte et empreinte SRI). Chargé par un script en ligne, sans module : htmlpreview n'exécute que les scripts en ligne. -->
+<script>
+  (function () {
+    var errorBox = document.getElementById('mermaid-error');
+    function showError(e) {
+      console.error('Rendu Mermaid impossible :', e);
+      if (errorBox) { errorBox.style.display = 'block'; }
+    }
+    function render() {
+      var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      window.mermaid.initialize({
+        startOnLoad: false,
+        theme: dark ? 'dark' : 'default',
+        securityLevel: 'strict',
+        flowchart: { htmlLabels: true, curve: 'basis' }
+      });
+      window.mermaid.run({ querySelector: 'pre.mermaid' }).catch(showError);
+    }
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js';
+    s.integrity = 'sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2';
+    s.crossOrigin = 'anonymous';
+    s.onload = function () { try { render(); } catch (e) { showError(e); } };
+    s.onerror = function () { showError('bibliothèque non chargée'); };
+    document.head.appendChild(s);
+  })();
+</script>
+</body>
+</html>
