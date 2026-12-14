@@ -309,28 +309,153 @@ jobs:
         run: |
           docker build -t secureshop-api:ci apps/api-python
           docker build -t secureshop-collector:ci apps/collector-go
-      # Pourquoi --severity CRITICAL --exit-code 1 : critère d'APP-006, aucune CVE
-      # critique ; une image qui en contient fait échouer le job. Les rapports publiés
-      # comme artefacts et les autres scanners viendront avec CI-002.
+      # Pourquoi un rapport complet, toutes sévérités : le blocage ne porte que sur les
+      # CVE critiques, mais les hautes doivent rester visibles pour être suivies (décision
+      # D5 d'APP-006). Pourquoi un cache partagé : la base de CVE n'est téléchargée
+      # qu'une fois pour les quatre passages de Trivy.
+      - name: Rapports Trivy (toutes sévérités)
+        run: |
+          mkdir -p reports "$RUNNER_TEMP/trivy-cache"
+          for image in secureshop-api:ci secureshop-collector:ci; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" -v "$PWD/reports:/reports" \
+              "$TRIVY_IMAGE" image --scanners vuln --no-progress --format json \
+              --output "/reports/trivy-${image%%:*}.json" "$image"
+          done
+      # Pourquoi security/trivy-image.yaml : la politique (CVE critique = échec) est écrite
+      # une seule fois ; le canari de tests/security/gates.sh lit le même fichier, donc il
+      # prouve la règle réellement appliquée ici.
       - name: Trivy (aucune CVE critique)
         run: |
           for image in secureshop-api:ci secureshop-collector:ci; do
             echo "--- $image"
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
-              image --scanners vuln --severity CRITICAL --exit-code 1 --no-progress "$image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" -v "$PWD/security:/cfg:ro" \
+              "$TRIVY_IMAGE" image --config /cfg/trivy-image.yaml --no-progress "$image"
           done
       # Pourquoi ce test : il lance les images comme Kubernetes le fera (lecture seule, sans
       # capacités, sans élévation de privilèges) et vérifie l'UID réel des processus.
       # Critère d'APP-006 : conteneur lancé sans privilèges root.
       - name: Test de fumée (non-root, lecture seule)
         run: bash tests/images/smoke.sh secureshop-api:ci secureshop-collector:ci
+      # Pourquoi always() : le rapport sert surtout quand le job échoue, pour savoir quelle
+      # CVE a bloqué. Critère de CI-002 : les rapports sont publiés comme artefacts.
+      - name: Publier les rapports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rapports-images
+          path: reports/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # Pourquoi un job sast séparé : ces scanners lisent le code et la configuration, sans
+  # rien construire ; ils tournent en parallèle des tests. Règle commune : le rapport
+  # complet est publié, et seul le niveau le plus grave de chaque outil bloque.
+  sast:
+    name: sast (bandit, semgrep, checkov, trivy config)
+    needs: detect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SEMGREP_IMAGE: semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+      CHECKOV_IMAGE: bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
+      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Préparer le dossier des rapports
+        run: mkdir -p reports
+      # Pourquoi Bandit en plus de ruff (règles S) : Bandit connaît d'autres motifs propres
+      # à Python (désérialisation, sous-processus, cryptographie faible) et donne une
+      # sévérité. Pourquoi bloquer sur « high » : c'est son niveau le plus grave.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: needs.detect.outputs.python == 'true'
+        with:
+          python-version: "3.12"
+      - name: Bandit (bloque sur la sévérité haute)
+        if: needs.detect.outputs.python == 'true'
+        working-directory: apps/api-python
+        run: |
+          python -m pip install --no-cache-dir "bandit==1.9.4"
+          bandit -q -r . -c pyproject.toml -f txt -o ../../reports/bandit.txt || true
+          bandit -q -r . -c pyproject.toml --severity-level high
+      # Pourquoi Semgrep : des règles maintenues par la communauté pour Python, Go, les
+      # Dockerfiles et les workflows GitHub (injection, désérialisation, SSRF…). Pourquoi
+      # --metrics=off : aucune télémétrie envoyée. Pourquoi bloquer sur ERROR : c'est le
+      # niveau le plus grave ; le rapport garde aussi les WARNING et INFO.
+      # Pourquoi exclure les tests : ils contiennent volontairement des valeurs factices et
+      # ne partent pas en production.
+      - name: Semgrep (bloque sur ERROR)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" semgrep scan --metrics=off \
+            --config p/python --config p/golang --config p/dockerfile --config p/github-actions \
+            --exclude tests --exclude '*_test.go' \
+            --json-output reports/semgrep.json --sarif-output reports/semgrep.sarif apps .github
+          blocking=$(jq '[.results[] | select(.extra.severity == "ERROR")] | length' reports/semgrep.json)
+          echo "Résultats bloquants (ERROR) : $blocking"
+          [ "$blocking" -eq 0 ]
+      # Pourquoi Checkov : il vérifie la configuration (Dockerfiles, workflows, puis
+      # Terraform et Kubernetes quand ils arriveront). Sans clé Prisma Cloud, il ne donne
+      # pas de sévérité : tout contrôle en échec bloque ; une exception se justifie dans le
+      # fichier concerné (security/checkov.yaml).
+      # Pourquoi deux passages : Checkov 3.4.15 plante en écrivant à la fois la console et
+      # le SARIF, et sort alors avec le code 0. Le rapport est donc produit à part, et le
+      # passage bloquant n'écrit que sur la console (son blocage est prouvé par un canari).
+      - name: Checkov
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/reports:/out" -w /repo "$CHECKOV_IMAGE" \
+            --config-file security/checkov.yaml -d . \
+            --output sarif --output-file-path /out >/dev/null || true
+          docker run --rm -v "$PWD:/repo:ro" -w /repo "$CHECKOV_IMAGE" \
+            --config-file security/checkov.yaml -d .
+      # Pourquoi Trivy config en plus de Checkov : deux jeux de règles différents sur les
+      # mêmes fichiers. Pourquoi bloquer dès HIGH : une mauvaise configuration se corrige
+      # toujours (contrairement à une CVE sans correctif), donc le seuil peut être strict.
+      - name: Trivy config (bloque sur HIGH et CRITICAL)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo "$TRIVY_IMAGE" config --quiet \
+            --format sarif --output reports/trivy-config.sarif .
+          docker run --rm -v "$PWD:/repo" -w /repo "$TRIVY_IMAGE" config --quiet \
+            --severity HIGH,CRITICAL --exit-code 1 .
+      - name: Publier les rapports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rapports-sast
+          path: reports/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # Pourquoi des canaris : un scan qui ne bloque jamais ne prouve rien, sa configuration
+  # peut être cassée sans que personne le voie. À chaque run, un faux secret généré à la
+  # volée doit faire échouer gitleaks, une image connue pour ses CVE critiques doit faire
+  # échouer Trivy, et un Dockerfile sans USER doit faire échouer Checkov, avec les règles
+  # réellement appliquées (.gitleaks.toml, security/trivy-image.yaml, security/checkov.yaml).
+  # Critères de CI-002, prouvés sans jamais commiter de secret ni d'image vulnérable.
+  gates:
+    name: gates (canaris des scans bloquants)
+    needs: detect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+      CHECKOV_IMAGE: bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Un secret factice, une image vulnérable et un Dockerfile en root doivent être refusés
+        run: bash tests/security/gates.sh
 
   quality-gate:
     name: quality-gate
     # Pourquoi always() : sans lui, quality-gate serait ignoré dès qu'un job échoue, et
     # GitHub compte un contrôle obligatoire ignoré comme réussi : la fusion passerait.
     if: always()
-    needs: [detect, python, go, terraform, ansible, images]
+    needs: [detect, python, go, terraform, ansible, images, sast, gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -36,6 +36,8 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 USER 10001:10001
+# Kubernetes ignores HEALTHCHECK: liveness and readiness probes (K8S-001) do this job.
+# checkov:skip=CKV_DOCKER_2:Kubernetes probes replace HEALTHCHECK, which Kubernetes ignores
 # 8000: API (published by the Service), 9000: Prometheus metrics (never by the ingress).
 EXPOSE 8000 9000
 # One process per pod (see README); --no-server-header hides the server name and version.
