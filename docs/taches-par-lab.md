@@ -52,12 +52,12 @@ Les points du lab 0 incluent les tickets du formateur (ID-001, ID-003). Le total
 
 ### 🔒 ID-001 — Socle du compte AWS · P0 · 3 pts · 🪪 Entra · avant J1
 
-- [ ] Ouvrir un compte AWS sur l'offre gratuite (Free plan), région `us-east-1` ; chaque binôme ouvre le sien. Ne jamais activer AWS Organizations ni Control Tower : le compte passerait en offre payante
+- [ ] Ouvrir un compte AWS sur l'offre gratuite (Free plan), région `us-east-1` ; chaque binôme ouvre le sien. Ne jamais activer AWS Organizations ni Control Tower, ni aucun autre déclencheur de l'offre payante (ADR-23, section 1) : le compte passerait en offre payante, sans retour possible
 - [ ] Protéger l'utilisateur root, qui sert de compte d'urgence : MFA, aucune clé d'accès, alerte par e-mail (EventBridge et SNS) à chaque connexion
 - [ ] Créer le bucket d'état Terraform : chiffré, versionné, accès public bloqué, verrouillage natif (`use_lockfile`)
 - [ ] Activer une piste CloudTrail des événements de gestion vers S3, avec 12 mois de conservation
 - [ ] Créer AWS Budgets (alertes à 50 % et 80 % d'un budget mensuel de 20 $) et activer les alertes de l'offre gratuite
-- [ ] Écrire la politique de garde-fous `secureshop-guardrails` : région unique, CloudTrail protégé, ni utilisateur IAM ni clé d'accès, ni Organizations ni Marketplace, types d'instance éligibles seulement, ni NAT Gateway, ni EKS, ni répartiteur de charge
+- [ ] Écrire la politique de garde-fous `secureshop-guardrails` : région unique, CloudTrail protégé, ni utilisateur IAM ni clé d'accès, ni Organizations, Control Tower, accord AWS Artifact (HIPAA, SEC) ni Marketplace, types d'instance éligibles seulement, ni NAT Gateway, ni EKS, ni répartiteur de charge
 
 L'agent peut préparer le code (`secureshop-identity/aws-iam/`) ou la procédure ; il n'exécute rien.
 

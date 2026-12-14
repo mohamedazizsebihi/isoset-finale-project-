@@ -30,7 +30,17 @@ L'architecture précédente reposait sur des éléments que ces offres ne couvre
 ### 1. Un seul compte AWS sur le Free plan
 
 - Tout tient dans **un seul compte AWS**, région `us-east-1` (Virginie du Nord), la moins chère, qui héberge aussi les services globaux. Le lab ne contient que des données fictives : le RGPD n'impose donc pas de région européenne. Repli européen à un prix proche : `eu-north-1` (Stockholm).
-- **Ne jamais activer** AWS Organizations, AWS Control Tower, une offre AWS Marketplace, une réservation ou un Savings Plan, ni passer manuellement à l'offre payante. Chacune de ces actions fait passer le compte en offre payante.
+- **Le compte reste sur le Free plan.** Selon AWS, il passe **automatiquement et définitivement** en offre payante (aucun retour au Free plan n'est possible) si l'on :
+  - rejoint ou crée une AWS Organization ;
+  - met en place une landing zone AWS Control Tower ;
+  - rejoint l'AWS Partner Network ;
+  - signe un contrat AWS Professional Services ;
+  - adhère à un Enterprise Agreement avec AWS ;
+  - achète un abonnement AWS Skill Builder Team ;
+  - désigne le compte comme conforme HIPAA ou SEC (accord accepté dans AWS Artifact) ;
+  - passe soi-même à l'offre payante.
+- Les Savings Plans, les réservations et les offres AWS Marketplace payantes sont inaccessibles sur le Free plan : on ne les tente pas.
+- Ces interdictions valent pour tout le monde, root compris. La politique `secureshop-guardrails` (section 3) bloque celles qui passent par IAM, mais seulement pour les rôles fédérés et le CI. L'utilisateur root, qu'aucune politique IAM ne limite, et les démarches hors console (Partner Network, contrats, Enterprise Agreement, Skill Builder) relèvent de la discipline du titulaire du compte.
 - `lab` et `dev` restent deux environnements isolés : deux VPC sans peering ni route entre eux, deux états Terraform, des ressources marquées par le tag `env`, et des droits IAM cloisonnés par ce tag. L'isolation est plus faible qu'avec deux comptes ; ce risque résiduel est présenté au comité.
 - Pour une promotion d'élèves, chaque binôme ouvre son propre compte Free plan et applique le même modèle. Il n'y a pas d'Organization du formateur.
 
@@ -81,7 +91,7 @@ L'architecture précédente reposait sur des éléments que ces offres ne couvre
   - toute région autre que `us-east-1`, sauf les services globaux ;
   - l'arrêt, la suppression ou la modification de CloudTrail ;
   - la création d'utilisateurs IAM et de clés d'accès ;
-  - toute action `organizations:*` et l'abonnement à AWS Marketplace ;
+  - toute action `organizations:*` et `controltower:*`, l'acceptation d'un accord dans AWS Artifact (`artifact:AcceptAgreement`, qui désignerait le compte HIPAA ou SEC) et l'abonnement à AWS Marketplace ;
   - les réservations, Savings Plans et instances d'un type non éligible (`ec2:InstanceType`) ;
   - la création de NAT Gateway, de cluster EKS, de répartiteur de charge et de point de terminaison VPC d'interface.
 - **Utilisateur root = compte d'urgence :** MFA, aucune clé d'accès, utilisé seulement pour la facturation, en cas d'urgence et pour l'**amorçage unique** d'ID-001 : avant que les rôles fédérés existent, le formateur applique `aws-iam/` depuis AWS CloudShell, connecté en root, sans créer de clé. Une règle EventBridge alerte par e-mail (SNS) à chaque connexion root  ; elle est créée en `us-east-1`, où arrivent les événements de connexion à la console, c'est-à-dire dans la région du projet.
@@ -129,7 +139,7 @@ L'architecture précédente reposait sur des éléments que ces offres ne couvre
 
 ## Sources
 
-- [AWS Free Tier FAQs](https://aws.amazon.com/free/faqs/) : passage automatique à l'offre payante en cas d'adhésion à AWS Organizations.
-- [Choosing an AWS Free Tier plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) : crédits, durée de 6 mois, fermeture du compte.
+- [AWS Free Tier FAQs](https://aws.amazon.com/free/faqs/) : passage automatique à l'offre payante en cas d'adhésion à AWS Organizations ; aucun retour au Free plan.
+- [Choosing an AWS Free Tier plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) : crédits, durée de 6 mois, fermeture du compte, et liste des actions qui font passer automatiquement à l'offre payante (relue le 14/12/2026).
 - [Track your Free Tier usage for Amazon EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html) : types d'instance éligibles.
 - [Azure free account](https://azure.microsoft.com/en-us/free/virtual-machines) : offre gratuite Azure.

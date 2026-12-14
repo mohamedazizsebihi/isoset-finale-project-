@@ -469,8 +469,8 @@ flowchart LR
     <div class="card"><h4>Services</h4>
       <ul><li>Retenus : IAM, STS, Session Manager, SSM Parameter Store (niveau standard), EventBridge Scheduler, CloudTrail (première piste), CloudWatch Logs (5 Go, rétention 7 jours), SNS (e-mail), S3 (états et journaux)</li><li>Exclus : NAT Gateway, EKS, RDS par défaut, ALB et NLB, AWS WAF, CloudFront, ElastiCache, Secrets Manager (remplacé par SSM Parameter Store), clés KMS gérées par le client, GuardDuty, points de terminaison VPC d'interface, Elastic IP non attachées</li></ul></div>
   </div>
-  <div class="note warn"><strong>À ne jamais activer :</strong> AWS Organizations, AWS Control Tower, une offre AWS Marketplace, une réservation ou un Savings Plan, ni le passage manuel à l'offre payante.
-    Chacune de ces actions fait passer le compte en offre payante. Le compte se ferme au bout de 6 mois : les preuves d'audit sont exportées avant, et la solution doit être rejouable sur un nouveau compte (<code>terraform apply</code> depuis zéro).</div>
+  <div class="note warn"><strong>À ne jamais faire :</strong> rejoindre ou créer une AWS Organization, mettre en place AWS Control Tower, rejoindre l'AWS Partner Network, signer un contrat Professional Services ou un Enterprise Agreement, acheter AWS Skill Builder Team, désigner le compte HIPAA ou SEC (AWS Artifact), passer soi-même à l'offre payante.
+    Chacune de ces actions fait passer le compte en offre payante, sans retour possible ; les Savings Plans, réservations et offres Marketplace payantes sont inaccessibles sur le Free plan (liste complète dans l'ADR-23). Le compte se ferme au bout de 6 mois : les preuves d'audit sont exportées avant, et la solution doit être rejouable sur un nouveau compte (<code>terraform apply</code> depuis zéro).</div>
 </section>
 
 <section id="identite">
@@ -537,7 +537,7 @@ flowchart LR
     et l'utilisateur root comme compte d'urgence AWS (MFA, aucune clé d'accès, alerte par e-mail à chaque connexion).</p>
   <p>Les SCP sont remplacées par une politique <code>secureshop-guardrails</code>, attachée comme <em>permission boundary</em> et en refus explicite à chaque rôle fédéré et au rôle du CI. Elle refuse :
     toute région autre que <code>us-east-1</code> (sauf les services globaux) ; l'arrêt, la suppression ou la modification de CloudTrail ; la création d'utilisateurs IAM et de clés d'accès ;
-    toute action <code>organizations:*</code> et l'abonnement à AWS Marketplace ; les réservations, Savings Plans et types d'instance non éligibles ;
+    toute action <code>organizations:*</code> et <code>controltower:*</code>, l'acceptation d'un accord dans AWS Artifact (HIPAA, SEC) et l'abonnement à AWS Marketplace ; les réservations, Savings Plans et types d'instance non éligibles ;
     la création de NAT Gateway, de cluster EKS, de répartiteur de charge et de point de terminaison VPC d'interface.</p>
 
   <div class="diagram">
