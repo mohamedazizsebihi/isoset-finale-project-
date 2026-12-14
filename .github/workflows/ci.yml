@@ -40,6 +40,7 @@ jobs:
       go: ${{ steps.code.outputs.go }}
       terraform: ${{ steps.code.outputs.terraform }}
       ansible: ${{ steps.code.outputs.ansible }}
+      images: ${{ steps.code.outputs.images }}
     steps:
       # Pourquoi persist-credentials: false : sinon le jeton reste dans .git/config, où
       # tout outil lancé ensuite pourrait le lire. Pourquoi un SHA et non v7 : une
@@ -60,6 +61,7 @@ jobs:
             echo "go=$(has apps/collector-go go.mod)"
             echo "terraform=$(has infra/terraform '*.tf')"
             echo "ansible=$(has ansible '*.yml')"
+            echo "images=$(has apps Dockerfile)"
           } | tee -a "$GITHUB_OUTPUT"
 
   python:
@@ -275,12 +277,60 @@ jobs:
 
   # Pourquoi un job de synthèse : la protection de main ne liste qu'un nom stable.
   # Ajouter, renommer ou activer un job ne demande donc pas de modifier la protection.
+  images:
+    name: images (hadolint, build, trivy, smoke)
+    needs: detect
+    if: needs.detect.outputs.images == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Pourquoi les outils en conteneurs épinglés par digest : même version qu'en local, sans
+    # installer de binaire sur le runner ; un digest ne peut pas être déplacé vers une autre
+    # image, contrairement à une étiquette.
+    env:
+      HADOLINT_IMAGE: hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d
+      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Pourquoi Hadolint : il refuse les erreurs classiques d'un Dockerfile (image non
+      # épinglée, apt sans nettoyage, ADD au lieu de COPY, shell mal utilisé). Critère
+      # d'APP-006 : aucune erreur.
+      - name: Hadolint
+        run: |
+          for dockerfile in apps/api-python/Dockerfile apps/collector-go/Dockerfile; do
+            echo "--- $dockerfile"
+            docker run --rm -i "$HADOLINT_IMAGE" hadolint - < "$dockerfile"
+          done
+      # Pourquoi construire ici sans publier : on prouve que les images se construisent
+      # depuis le code relu. La publication sur GHCR, avec packages: write, viendra avec
+      # CI-003 dans un job séparé.
+      - name: Construire les images
+        run: |
+          docker build -t secureshop-api:ci apps/api-python
+          docker build -t secureshop-collector:ci apps/collector-go
+      # Pourquoi --severity CRITICAL --exit-code 1 : critère d'APP-006, aucune CVE
+      # critique ; une image qui en contient fait échouer le job. Les rapports publiés
+      # comme artefacts et les autres scanners viendront avec CI-002.
+      - name: Trivy (aucune CVE critique)
+        run: |
+          for image in secureshop-api:ci secureshop-collector:ci; do
+            echo "--- $image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+              image --scanners vuln --severity CRITICAL --exit-code 1 --no-progress "$image"
+          done
+      # Pourquoi ce test : il lance les images comme Kubernetes le fera (lecture seule, sans
+      # capacités, sans élévation de privilèges) et vérifie l'UID réel des processus.
+      # Critère d'APP-006 : conteneur lancé sans privilèges root.
+      - name: Test de fumée (non-root, lecture seule)
+        run: bash tests/images/smoke.sh secureshop-api:ci secureshop-collector:ci
+
   quality-gate:
     name: quality-gate
     # Pourquoi always() : sans lui, quality-gate serait ignoré dès qu'un job échoue, et
     # GitHub compte un contrôle obligatoire ignoré comme réussi : la fusion passerait.
     if: always()
-    needs: [detect, python, go, terraform, ansible]
+    needs: [detect, python, go, terraform, ansible, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

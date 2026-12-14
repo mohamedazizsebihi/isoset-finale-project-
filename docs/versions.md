@@ -21,7 +21,7 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | AWS CLI | 2.36.40 | 2.39.3 | Rien | ID-004 |
 | Ansible | core 2.17.14 | Absent | Vérifier que cette branche est encore maintenue | LAB-002 (contrôle du poste) |
 | kubectl | Absent | 1.34.1 | Installer ; rester à une version mineure près du cluster | LAB-002 (contrôle du poste) |
-| Trivy | Absent | Absent | Installer | APP-006 |
+| Trivy | Non installé : lancé dans son conteneur `aquasec/trivy:0.77.0` (épinglé par digest) | Absent | Rien (décision D4 d'APP-006) | APP-006 |
 | kubeconform | Absent | Absent | Installer | K8S-001 |
 
 ## Outils complémentaires
@@ -38,7 +38,7 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | Semgrep | Absent | Absent | Analyse statique : à installer (demande au formateur) ou laisser au CI (CI-002) |
 | golangci-lint | 2.16.0, installé le 13/12/2026 dans `~/.local/bin` (somme SHA-256 vérifiée) | Absent | Lint Go (APP-004) |
 | govulncheck | v1.11.0, installé le 13/12/2026 par `go install` | Absent | Vulnérabilités connues des dépendances Go (APP-004) |
-| Hadolint | Non relevé | Absent | Lint des Dockerfiles (APP-006) |
+| Hadolint | Non installé : lancé dans son conteneur `hadolint/hadolint:v2.16.1` (épinglé par digest) | Absent | Lint des Dockerfiles (APP-006) |
 | k3d | Non relevé | Non relevé | Cluster éphémère dans le runner GitHub Actions (CI-003) ; version à épingler au ticket |
 | Outil de connexion SAML en ligne de commande (type saml2aws) | Non relevé | Non relevé | Connexion à AWS par Entra ID ; outil à choisir dans LAB-003 |
 
@@ -83,3 +83,9 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | ansible-core, ansible-lint, molecule, molecule-plugins | 2.22.1, 26.11.1, 26.12.0, 26.11.0 | `ci.yml` | CI-001 |
 | Image PostgreSQL du service de CI | `postgres:18.7-alpine3.25` | `ci.yml` | CI-001 |
 | Image Redis du service de CI | `redis:8.12.2-alpine3.23` | `ci.yml` | APP-008 |
+| Image de base de l'API (build et exécution) | `python:3.12.16-slim-trixie@sha256:5b5fe805…` | `apps/api-python/Dockerfile` | APP-006 |
+| uv copié dans l'étape build de l'API | `ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0…` | `apps/api-python/Dockerfile` | APP-006 |
+| Image de build du collecteur | `golang:1.27.5-trixie@sha256:0927a69e…` | `apps/collector-go/Dockerfile` | APP-006 |
+| Image d'exécution du collecteur | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87…` | `apps/collector-go/Dockerfile` | APP-006 |
+| Hadolint (conteneur) | `hadolint/hadolint:v2.16.1@sha256:e34c5043…` | `ci.yml` et commandes locales | APP-006 |
+| Trivy (conteneur) | `aquasec/trivy:0.77.0@sha256:6c905f47…` | `ci.yml` et commandes locales | APP-006 |

@@ -70,6 +70,21 @@ curl -i -X POST http://127.0.0.1:8081/events \
 curl -s http://127.0.0.1:8081/metrics | grep collector_
 ```
 
+## Image Docker (APP-006)
+
+Construite en deux étapes depuis [Dockerfile](Dockerfile) : le binaire statique est compilé dans une image `golang` (1,34 Go), jetée ; l'image finale `gcr.io/distroless/static-debian13:nonroot` (épinglée par digest) ne contient que le binaire, sans shell ni gestionnaire de paquets. Elle pèse 19,9 Mo et Trivy n'y trouve aucune vulnérabilité.
+
+- Utilisateur `65532:65532` (`nonroot` de distroless), numérique pour que Kubernetes vérifie `runAsNonRoot`.
+- Fonctionne avec un système de fichiers en lecture seule et sans capacités Linux.
+- Port 8081.
+
+```bash
+docker build -t secureshop-collector:local .
+docker run --rm -i hadolint/hadolint:v2.16.1 hadolint - < Dockerfile
+```
+
+Le test de fumée des deux images est [tests/images/smoke.sh](../../tests/images/smoke.sh) ; il tourne aussi dans le job `images` de la CI.
+
 ## Tester
 
 ```bash
