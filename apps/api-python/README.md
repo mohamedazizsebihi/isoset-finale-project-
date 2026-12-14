@@ -130,6 +130,23 @@ uv run python -m app.seed        # catalogue de démonstration fictif (10 produi
 
 Les migrations : `0001` crée `users` et `login_throttle`, `0002` crée `products`, `orders` et `order_items`, avec des contraintes `CHECK` (prix positif, stock et total non négatifs, quantité positive, statut connu). Les tests vérifient `downgrade` puis `upgrade` des deux.
 
+## Image Docker (APP-006)
+
+Construite en deux étapes depuis [Dockerfile](Dockerfile) : `uv` installe les dépendances verrouillées dans une étape jetée, et l'image finale ne reçoit que l'environnement virtuel et le code. Le plan et le cours sont dans le [plan d'APP-006](../../docs/plans/APP-006-plan.html).
+
+- Base `python:3.12.16-slim-trixie`, épinglée par digest ; `pip` retiré de l'image finale.
+- Utilisateur `10001:10001`, sans shell ; le code appartient à root et n'est pas modifiable par l'application.
+- Fonctionne avec un système de fichiers en lecture seule (bytecode compilé au build), sans capacités Linux.
+- Ports 8000 (API) et 9000 (métriques). `uvicorn` sans en-tête `Server`.
+- Les migrations utilisent la même image : `docker run --entrypoint alembic <image> upgrade head`.
+- Le contexte de build est une liste blanche ([.dockerignore](.dockerignore)) : aucun `.env` ni cache local ne peut entrer dans l'image.
+
+```bash
+docker build -t secureshop-api:local .
+docker run --rm -i hadolint/hadolint:v2.16.1 hadolint - < Dockerfile
+bash ../../tests/images/smoke.sh secureshop-api:local secureshop-collector:local   # depuis ce dossier
+```
+
 ## Limites connues
 
 - Pas de vérification de l'adresse e-mail à l'inscription : c'est hors périmètre du projet.

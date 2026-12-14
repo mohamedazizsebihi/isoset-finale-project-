@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureShop — Plan d'APP-006 : Dockerfiles sécurisés</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#1c2330; --muted:#5b6678; --card:#f5f7fa; --line:#dde3ea;
+    --accent:#2563eb; --accent-soft:#e8effd; --ok:#15803d; --ok-soft:#e7f6ec;
+    --warn:#b45309; --warn-soft:#fdf3e4; --bad:#b91c1c; --bad-soft:#fdecec;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f141b; --fg:#e6ebf2; --muted:#9aa6b8; --card:#171e28; --line:#2a3441;
+      --accent:#60a5fa; --accent-soft:#16233a; --ok:#4ade80; --ok-soft:#12261a;
+      --warn:#fbbf24; --warn-soft:#2a2112; --bad:#f87171; --bad-soft:#2c1616;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  .layout{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
+  nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;
+    padding:24px 18px;border-right:1px solid var(--line);background:var(--card)}
+  nav h1{font-size:1.05rem;margin:0 0 4px}
+  nav p{margin:0 0 18px;color:var(--muted);font-size:.85rem}
+  nav a{display:block;padding:5px 10px;margin:1px 0;border-radius:6px;
+    color:var(--fg);text-decoration:none;font-size:.9rem}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  nav .grp{margin:16px 0 4px;padding-left:10px;font-size:.72rem;text-transform:uppercase;
+    letter-spacing:.06em;color:var(--muted)}
+  main{padding:40px clamp(18px,4vw,56px);max-width:1120px}
+  header.hero{margin-bottom:32px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+  header.hero h1{font-size:2rem;margin:0 0 8px}
+  header.hero p{margin:0 0 8px;color:var(--muted);max-width:75ch}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .badge{font-size:.78rem;padding:3px 10px;border-radius:999px;
+    background:var(--accent-soft);color:var(--accent);border:1px solid var(--line)}
+  section{margin:48px 0;scroll-margin-top:16px}
+  h2{font-size:1.5rem;margin:0 0 6px;padding-top:6px}
+  h3{font-size:1.12rem;margin:28px 0 8px}
+  p{max-width:80ch}
+  p.lead{color:var(--muted);margin:0 0 16px}
+  .diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px;margin:14px 0 6px;overflow:auto;text-align:center}
+  .diagram pre.mermaid{margin:0;background:transparent;text-align:center;font-family:inherit;white-space:pre}
+  .caption{font-size:.85rem;color:var(--muted);margin:0 0 18px;text-align:center;max-width:none}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.92rem}
+  th,td{padding:8px 12px;border:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:var(--card);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;
+    background:var(--card);padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
+  pre.code{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    overflow:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:12px 0}
+  pre.code code{background:none;border:0;padding:0;font-size:inherit}
+  .box{border-left:4px solid var(--accent);background:var(--accent-soft);
+    padding:10px 16px;border-radius:0 8px 8px 0;margin:16px 0;max-width:none}
+  .box > strong:first-child{display:block;margin-bottom:2px}
+  .box.retenir{border-color:var(--ok);background:var(--ok-soft)}
+  .box.piege{border-color:var(--bad);background:var(--bad-soft)}
+  .box.decision{border-color:var(--warn);background:var(--warn-soft)}
+  .box ul{margin:4px 0 0;padding-left:20px}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:14px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h4{margin:0 0 6px;font-size:1rem}
+  .card p,.card ul{margin:0;color:var(--muted);font-size:.92rem}
+  .card ul{padding-left:18px}
+  .tag{display:inline-block;font-size:.76rem;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+  .tag.ok{background:var(--ok);color:var(--bg);border-color:var(--ok)}
+  .tag.wait{background:var(--warn-soft);color:var(--warn)}
+  ol.steps{padding-left:22px}
+  ol.steps li{margin:6px 0}
+  #mermaid-error{display:none;margin:0 0 24px}
+  footer{margin:60px 0 20px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:16px}
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+  }
+  @media print{ nav{display:none} .layout{display:block} .diagram{break-inside:avoid} }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav aria-label="Sommaire">
+  <h1>Plan d'APP-006</h1>
+  <p>Dockerfiles sécurisés</p>
+  <div class="grp">Le ticket</div>
+  <a href="#ticket">Ce que demande le ticket</a>
+  <a href="#decisions">Décisions</a>
+  <div class="grp">Le cours</div>
+  <a href="#cours-image">1. Ce qu'est une image</a>
+  <a href="#cours-multistage">2. Le build en plusieurs étapes</a>
+  <a href="#cours-epingler">3. Épingler : étiquette et digest</a>
+  <a href="#cours-root">4. Ne pas tourner en root</a>
+  <a href="#cours-minimale">5. L'image minimale</a>
+  <a href="#cours-dockerignore">6. Le .dockerignore</a>
+  <a href="#cours-scan">7. Hadolint et Trivy</a>
+  <a href="#cours-fumee">8. Prouver en lançant</a>
+  <div class="grp">Le plan</div>
+  <a href="#conception">Conception</a>
+  <a href="#mesures">Résultats mesurés</a>
+  <a href="#fichiers">Fichiers touchés</a>
+  <a href="#criteres">Critères et preuves</a>
+  <a href="#etapes">Étapes de réalisation</a>
+  <a href="#hors">Hors périmètre</a>
+  <a href="#glossaire">Glossaire</a>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>APP-006 — Dockerfiles sécurisés</h1>
+  <p>Ce document est à la fois le <strong>plan</strong> du ticket et un <strong>support de cours</strong>. Chaque choix est précédé de la notion qui le justifie.</p>
+  <p>Statut : <span class="tag ok">plan appliqué le 14/12/2026</span> · Priorité P0 · 5 points · Dépendances APP-002 et APP-004 <span class="tag wait">à vérifier (code fusionné, preuve du lab en attente)</span> · Branche <code>feat/APP-006-dockerfiles</code></p>
+  <div class="badges">
+    <span class="badge">Docker multi-stage</span><span class="badge">distroless</span><span class="badge">python:3.12.16-slim</span>
+    <span class="badge">Hadolint v2.16.1</span><span class="badge">Trivy 0.77.0</span><span class="badge">non-root</span>
+  </div>
+</header>
+
+<div id="mermaid-error" class="box piege" role="alert">
+  Les diagrammes n'ont pas pu être rendus (bibliothèque Mermaid inaccessible, probablement faute de connexion Internet).
+  Leur texte source reste lisible dans la page.
+</div>
+
+<section id="ticket">
+  <h2>Ce que demande le ticket</h2>
+  <p class="lead">Extrait de <code>docs/projet/ticket.md</code>, reformulé.</p>
+  <p>Écrire les Dockerfiles de l'API Python et du collecteur Go : <strong>images multi-stage</strong>, <strong>utilisateur non-root</strong>,
+    <strong>versions de base épinglées</strong>, <code>.dockerignore</code>, et une <strong>image Go minimale</strong>.
+    La description du projet ajoute : système de fichiers en lecture seule quand c'est possible, jamais <code>latest</code>.</p>
+  <table>
+    <thead><tr><th>Critère d'acceptation</th><th>En une phrase</th></tr></thead>
+    <tbody>
+      <tr><td>Hadolint sans erreur.</td><td>Les Dockerfiles respectent les bonnes pratiques vérifiables automatiquement.</td></tr>
+      <tr><td>Trivy : aucune CVE critique.</td><td>Aucune vulnérabilité connue de sévérité critique dans ce que contient l'image.</td></tr>
+      <tr><td>Conteneur lancé sans privilèges root.</td><td>Le processus tourne avec un UID différent de 0, prouvé en lançant le conteneur.</td></tr>
+    </tbody>
+  </table>
+  <p>Pourquoi ce ticket est en P0 : il débloque K8S-001 (le cluster a besoin d'images), donc tout Kubernetes, puis CI-003 et SEC-002.</p>
+</section>
+
+<section id="decisions">
+  <h2>Décisions</h2>
+  <p class="lead">Proposées dans ce plan et appliquées dans la même Pull Request, à ta demande (« propose le plan d'APP-006 dans un html et fait le »).
+    Chacune peut être revue avant la fusion.</p>
+  <table>
+    <thead><tr><th>#</th><th>Décision</th><th>Alternative écartée</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td>API : image de base <code>python:3.12.16-slim-trixie</code>, épinglée par digest.</td><td>Distroless Python ; Alpine.</td><td>L'image distroless de Debian 13 fournit Python 3.13, alors que l'API est testée en 3.12 : on déploierait une autre version que celle testée. Alpine utilise musl au lieu de glibc : comportements et performances différents des tests. Voir la <a href="#cours-minimale">leçon 5</a>.</td></tr>
+      <tr><td>D2</td><td>Collecteur : image finale <code>gcr.io/distroless/static-debian13:nonroot</code>, épinglée par digest.</td><td><code>scratch</code> ; Alpine.</td><td>Distroless « static » n'a ni shell ni gestionnaire de paquets, et fournit déjà les certificats et l'utilisateur 65532. <code>scratch</code> obligerait à les ajouter à la main ; Alpine laisserait un shell à un attaquant.</td></tr>
+      <tr><td>D3</td><td>Chaque image de base est écrite <code>étiquette@sha256:digest</code>.</td><td>Étiquette seule (<code>3.12-slim</code>).</td><td>Une étiquette peut être déplacée vers d'autres octets ; un digest jamais. L'étiquette reste pour la lecture humaine. Voir la <a href="#cours-epingler">leçon 3</a>.</td></tr>
+      <tr><td>D4</td><td>Hadolint et Trivy tournent dans leurs conteneurs officiels, épinglés par digest, en local comme en CI.</td><td>Installer les binaires sur le poste et sur le runner.</td><td>Même version partout, rien à installer (même approche que <code>promtool</code> pour APP-003).</td></tr>
+      <tr><td>D5</td><td>Trivy <strong>bloque</strong> sur les CVE <strong>critiques</strong> ; les hautes sont visibles, non bloquantes.</td><td>Bloquer aussi sur les hautes ; mettre à jour les paquets avec <code>apt-get upgrade</code> dans le Dockerfile.</td><td>C'est le seuil du ticket et de CI-002. Les 56 CVE hautes mesurées sont dans les paquets Debian de base, la plupart sans correctif publié : les bloquer arrêterait tout sans rien pouvoir corriger. Un <code>apt-get upgrade</code> rendrait le build non reproductible ; on adopte plutôt chaque nouveau digest de l'image de base par Pull Request.</td></tr>
+      <tr><td>D6</td><td>Une seule image pour l'API et ses migrations : le Job de K8S-001 lancera <code>alembic upgrade head</code> avec la même image.</td><td>Une image dédiée aux migrations.</td><td>Même digest, donc migrations et code toujours de la même version.</td></tr>
+      <tr><td>D7</td><td>Un job <code>images</code> dans la CI dès maintenant : Hadolint, build, Trivy, test de fumée, <strong>sans publication</strong>.</td><td>Attendre CI-002 et CI-003.</td><td>Les trois critères se prouvent alors à chaque Pull Request. CI-002 ajoutera les rapports en artefacts, CI-003 la publication sur GHCR.</td></tr>
+      <tr><td>D8</td><td>UID numériques fixes : 10001 pour l'API, 65532 pour le collecteur.</td><td>Un nom d'utilisateur (<code>USER api</code>).</td><td>Kubernetes ne peut vérifier <code>runAsNonRoot</code> que si l'UID est numérique. Voir la <a href="#cours-root">leçon 4</a>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="cours-image">
+  <h2>Leçon 1 — Ce qu'est une image</h2>
+  <p>Une image Docker est un <strong>empilement de couches</strong> : un système de base (Debian, par exemple), des paquets, puis l'application.
+    Ce qui part en production, ce n'est pas seulement ton code : c'est <strong>tout ce que contient l'image</strong>. Chaque paquet présent
+    est du code qu'un attaquant peut utiliser, et chaque vulnérabilité de ce paquet devient la tienne.</p>
+  <div class="cols">
+    <div class="card"><h4>Surface d'attaque</h4><p>Un shell, <code>curl</code> ou <code>apt</code> dans l'image aident un attaquant qui a trouvé une faille : il télécharge ses outils et explore.</p></div>
+    <div class="card"><h4>Vulnérabilités héritées</h4><p>Une CVE dans <code>openssl</code> de l'image de base touche l'application, même si son code est parfait.</p></div>
+    <div class="card"><h4>Secrets oubliés</h4><p>Un fichier copié dans une couche y reste, même s'il est effacé dans une couche suivante. Une image publique sur GHCR se télécharge par n'importe qui.</p></div>
+  </div>
+  <div class="box retenir"><strong>À retenir</strong>
+    Une image sûre contient <strong>le minimum</strong> pour faire tourner l'application, en version <strong>connue</strong>, sans <strong>secret</strong>, et lancée <strong>sans privilèges</strong>.</div>
+</section>
+
+<section id="cours-multistage">
+  <h2>Leçon 2 — Le build en plusieurs étapes (multi-stage)</h2>
+  <p>Construire l'application demande des outils (compilateur Go, gestionnaire de paquets <code>uv</code>, caches) qui sont inutiles pour la faire tourner.
+    Le <em>multi-stage</em> sépare les deux : une étape « build » avec les outils, puis une image finale qui ne reçoit que le résultat.</p>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph b1["Étape build (jetée)"]
+    direction TB
+    g["golang:1.27.5<br/>compilateur, go mod download"] --> bin["binaire statique<br/>/out/collector"]
+  end
+  subgraph f1["Image finale"]
+    direction TB
+    d["distroless static<br/>ni shell, ni apt"] --- c["/collector<br/>UID 65532"]
+  end
+  bin -->|"COPY --from=build"| c
+  subgraph b2["Étape build (jetée)"]
+    direction TB
+    u["python:3.12.16-slim + uv<br/>uv sync --locked --no-dev"] --> v["/opt/venv<br/>dépendances compilées"]
+  end
+  subgraph f2["Image finale"]
+    direction TB
+    p["python:3.12.16-slim<br/>sans pip"] --- a["/opt/venv + app/<br/>UID 10001"]
+  end
+  v -->|"COPY --from=build"| a
+  </pre></div>
+  <p class="caption">Figure 1 — Le compilateur, <code>uv</code> et les caches restent dans l'étape build, qui n'est jamais publiée.</p>
+  <p>Résultat mesuré : l'image du collecteur pèse <strong>19,9 Mo</strong>, alors que l'image <code>golang</code> qui la construit pèse 1,34 Go.</p>
+</section>
+
+<section id="cours-epingler">
+  <h2>Leçon 3 — Épingler : étiquette et digest</h2>
+  <table>
+    <thead><tr><th>Référence</th><th>Exemple</th><th>Peut changer ?</th></tr></thead>
+    <tbody>
+      <tr><td><code>latest</code></td><td><code>python:latest</code></td><td>À chaque publication : un jour Python 3.12, le lendemain 3.14.</td></tr>
+      <tr><td>Étiquette précise</td><td><code>python:3.12.16-slim-trixie</code></td><td>Oui : l'éditeur la republie pour y intégrer des correctifs Debian.</td></tr>
+      <tr><td><strong>Digest</strong></td><td><code>python:3.12.16-slim-trixie@sha256:5b5f…5016</code></td><td><strong>Jamais</strong> : c'est l'empreinte des octets eux-mêmes.</td></tr>
+    </tbody>
+  </table>
+  <p>Avec le digest, deux builds faits à un mois d'écart partent des mêmes octets : ce qui a été scanné et testé est ce qui est construit.
+    Un attaquant qui prendrait le contrôle d'une étiquette sur Docker Hub ne pourrait pas changer ce que nous construisons.</p>
+  <div class="box piege"><strong>Le revers</strong>
+    Un digest épinglé ne reçoit plus les correctifs tout seul. Il faut le <strong>mettre à jour volontairement</strong>, par Pull Request : le scan Trivy
+    dit quand c'est nécessaire. Un outil comme Renovate pourra proposer ces mises à jour automatiquement (hors périmètre).</div>
+</section>
+
+<section id="cours-root">
+  <h2>Leçon 4 — Ne pas tourner en root</h2>
+  <p>Par défaut, un conteneur tourne en <strong>root</strong> (UID 0). Si l'application est compromise, l'attaquant est root dans le conteneur :
+    il peut modifier le code, installer des outils, et il a un pas de moins à franchir pour sortir du conteneur.</p>
+  <table>
+    <thead><tr><th>Protection</th><th>Où</th><th>Ce qu'elle empêche</th></tr></thead>
+    <tbody>
+      <tr><td><code>USER 10001:10001</code></td><td>Dockerfile</td><td>Le processus n'est pas root.</td></tr>
+      <tr><td>Code appartenant à root, non modifiable</td><td>Dockerfile (<code>COPY</code> sans <code>--chown</code>)</td><td>Un processus compromis ne peut pas réécrire l'application.</td></tr>
+      <tr><td>Système de fichiers en lecture seule</td><td><code>--read-only</code> ; <code>readOnlyRootFilesystem</code> (K8S-001)</td><td>Rien ne peut être déposé dans l'image en cours d'exécution.</td></tr>
+      <tr><td>Aucune capacité Linux</td><td><code>--cap-drop ALL</code> ; <code>capabilities.drop</code> (K8S-001)</td><td>Même root perdrait ses pouvoirs spéciaux (réseau brut, montage…).</td></tr>
+      <tr><td>Pas d'élévation de privilèges</td><td><code>no-new-privileges</code> ; <code>allowPrivilegeEscalation: false</code></td><td>Un binaire setuid ne peut pas redonner les droits root.</td></tr>
+    </tbody>
+  </table>
+  <div class="box"><strong>Pourquoi un UID numérique</strong>
+    Kubernetes vérifie <code>runAsNonRoot</code> <em>avant</em> de lancer le conteneur. Avec <code>USER api</code>, il ne peut pas savoir si « api » vaut 0 :
+    il refuse de démarrer le pod. Avec <code>USER 10001</code>, la vérification est immédiate.</div>
+  <p>Pour que le système de fichiers en lecture seule fonctionne, l'API ne doit rien écrire : le bytecode Python est compilé pendant le build
+    (<code>UV_COMPILE_BYTECODE=1</code>) et <code>PYTHONDONTWRITEBYTECODE=1</code> empêche toute écriture ensuite.</p>
+</section>
+
+<section id="cours-minimale">
+  <h2>Leçon 5 — L'image minimale</h2>
+  <table>
+    <thead><tr><th>Base</th><th>Contient</th><th>Pour qui</th></tr></thead>
+    <tbody>
+      <tr><td><code>scratch</code></td><td>Rien du tout</td><td>Binaire statique, en ajoutant soi-même certificats et utilisateur</td></tr>
+      <tr><td><strong>distroless static</strong></td><td>Certificats, fuseaux horaires, utilisateur <code>nonroot</code></td><td><strong>Le collecteur Go</strong> : binaire statique, aucun shell</td></tr>
+      <tr><td>distroless python</td><td>Python de Debian (3.13 en Debian 13)</td><td>Écarté : pas la version testée</td></tr>
+      <tr><td><strong>Debian slim</strong></td><td>Système Debian réduit, shell, apt</td><td><strong>L'API Python</strong> : la version exacte de Python testée (3.12.16)</td></tr>
+      <tr><td>Alpine</td><td>Système musl, shell, apk</td><td>Écarté : bibliothèque C différente de celle des tests</td></tr>
+    </tbody>
+  </table>
+  <p>Pour réduire l'image de l'API malgré tout, <code>pip</code> est supprimé de l'image finale : rien ne s'installe dans un conteneur qui tourne,
+    et <code>pip</code> est une source fréquente de CVE.</p>
+</section>
+
+<section id="cours-dockerignore">
+  <h2>Leçon 6 — Le <code>.dockerignore</code></h2>
+  <p><code>docker build</code> envoie tout le dossier au moteur Docker (le <em>contexte</em>). Sans <code>.dockerignore</code>, un <code>.env</code>, un <code>.coverage</code>
+    ou un environnement virtuel local peut finir dans l'image, puis sur GHCR, public.</p>
+  <pre class="code"><code># Liste blanche : tout est exclu, puis seul l'utile est réintégré
+*
+!pyproject.toml
+!uv.lock
+!app/
+!migrations/</code></pre>
+  <div class="box retenir"><strong>À retenir</strong>
+    Une <strong>liste blanche</strong> (tout exclure, puis réintégrer) est plus sûre qu'une liste noire : un fichier sensible ajouté demain est exclu d'office.</div>
+</section>
+
+<section id="cours-scan">
+  <h2>Leçon 7 — Hadolint et Trivy</h2>
+  <div class="cols">
+    <div class="card"><h4>Hadolint</h4><p>Lit le <strong>Dockerfile</strong>, sans rien construire : image non épinglée, <code>ADD</code> au lieu de <code>COPY</code>, cache d'<code>apt</code> laissé, erreurs de shell (via ShellCheck).</p></div>
+    <div class="card"><h4>Trivy</h4><p>Ouvre l'<strong>image construite</strong> et compare chaque paquet (Debian, Python, binaire Go) à une base de CVE connues.</p></div>
+  </div>
+  <table>
+    <thead><tr><th>Sévérité</th><th>Exemple</th><th>Politique (D5)</th></tr></thead>
+    <tbody>
+      <tr><td>CRITICAL</td><td>Exécution de code à distance sans authentification</td><td>Bloque la CI</td></tr>
+      <tr><td>HIGH</td><td>Élévation de privilèges locale, déni de service</td><td>Visible, suivie ; corrigée en adoptant un nouveau digest de base</td></tr>
+      <tr><td>MEDIUM, LOW</td><td>Impact limité ou conditions improbables</td><td>Visibles</td></tr>
+    </tbody>
+  </table>
+  <div class="box piege"><strong>« fixed » ou pas</strong>
+    Trivy indique si un correctif existe. Une CVE sans correctif ne peut pas être corrigée en reconstruisant : on l'évalue (le paquet est-il utilisé ? la condition est-elle atteignable ?)
+    et on la suit. C'est pourquoi le seuil bloquant reste sur « critique ».</div>
+</section>
+
+<section id="cours-fumee">
+  <h2>Leçon 8 — Prouver en lançant</h2>
+  <p>Écrire <code>USER 10001</code> ne prouve rien tant que le conteneur n'a pas tourné. Le test de fumée <code>tests/images/smoke.sh</code> lance les images
+    <strong>comme Kubernetes le fera</strong>, puis lit l'UID réel des processus via le moteur Docker (le collecteur n'a pas de shell pour le demander).</p>
+  <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant T as smoke.sh
+  participant D as PostgreSQL jetable
+  participant A as Image API
+  participant C as Image collecteur
+  T->>D: docker run postgres:18.7 (réseau privé)
+  T->>A: alembic upgrade head (lecture seule, sans capacités)
+  A->>D: création des tables
+  T->>A: uvicorn (lecture seule, sans capacités)
+  T->>A: GET /readyz, /products, /metrics
+  Note over T,A: UID différent de 0, pas d'en-tête Server, api_db_up = 1
+  T->>C: /collector (lecture seule, sans capacités)
+  T->>C: POST /events
+  Note over T,C: UID différent de 0, 202 Accepted
+  </pre></div>
+  <p class="caption">Figure 2 — Le test de fumée, en local et dans la CI. Tout reste sur la machine : réseau Docker privé, ports liés à 127.0.0.1.</p>
+  <p>Le test a été vérifié dans l'autre sens : une image du collecteur reconstruite sans la ligne <code>USER</code> le fait échouer.</p>
+</section>
+
+<section id="conception">
+  <h2>Conception</h2>
+  <table>
+    <thead><tr><th>Élément</th><th>API (<code>apps/api-python</code>)</th><th>Collecteur (<code>apps/collector-go</code>)</th></tr></thead>
+    <tbody>
+      <tr><td>Étape build</td><td><code>python:3.12.16-slim-trixie@sha256:5b5f…</code> + <code>uv 0.13.15@sha256:9e1a…</code></td><td><code>golang:1.27.5-trixie@sha256:0927…</code></td></tr>
+      <tr><td>Image finale</td><td><code>python:3.12.16-slim-trixie@sha256:5b5f…</code>, sans pip</td><td><code>distroless/static-debian13:nonroot@sha256:8ce6…</code></td></tr>
+      <tr><td>Utilisateur</td><td>10001:10001, sans shell ni répertoire personnel</td><td>65532:65532 (<code>nonroot</code> de distroless)</td></tr>
+      <tr><td>Ports</td><td>8000 (API), 9000 (métriques)</td><td>8081</td></tr>
+      <tr><td>Commande</td><td><code>uvicorn app.main:app --no-server-header --host 0.0.0.0 --port 8000</code></td><td><code>/collector</code></td></tr>
+      <tr><td>Migrations</td><td>Même image, commande <code>alembic upgrade head</code> (Job de K8S-001)</td><td>—</td></tr>
+      <tr><td>Durcissements en plus</td><td><code>--no-server-header</code> (ne révèle pas le serveur), bytecode compilé au build, <code>--no-dev</code></td><td><code>-trimpath</code>, <code>-s -w</code>, <code>go mod verify</code>, binaire statique</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="mesures">
+  <h2>Résultats mesurés</h2>
+  <table>
+    <thead><tr><th>Image</th><th>Taille</th><th>CVE critiques</th><th>CVE hautes</th><th>UID mesuré</th></tr></thead>
+    <tbody>
+      <tr><td><code>secureshop-api</code></td><td>286 Mo</td><td><strong>0</strong></td><td>56, toutes dans les paquets Debian de base ; 0 dans les bibliothèques Python</td><td>10001</td></tr>
+      <tr><td><code>secureshop-collector</code></td><td>19,9 Mo</td><td><strong>0</strong></td><td>0 (aucune vulnérabilité)</td><td>65532</td></tr>
+    </tbody>
+  </table>
+  <p>Hadolint : aucune remarque sur les deux Dockerfiles. Les CVE hautes de l'API ont été relues : la plupart n'ont pas de correctif Debian publié,
+    et celles qui en ont un (glibc, OpenSSL, zstd) arriveront avec le prochain digest de <code>python:3.12.16-slim-trixie</code> (décision D5).</p>
+</section>
+
+<section id="fichiers">
+  <h2>Fichiers touchés</h2>
+  <table>
+    <thead><tr><th>Fichier</th><th>Changement</th></tr></thead>
+    <tbody>
+      <tr><td><code>apps/api-python/Dockerfile</code>, <code>.dockerignore</code></td><td>Nouveaux : image de l'API et liste blanche du contexte.</td></tr>
+      <tr><td><code>apps/collector-go/Dockerfile</code>, <code>.dockerignore</code></td><td>Nouveaux : image distroless du collecteur.</td></tr>
+      <tr><td><code>tests/images/smoke.sh</code></td><td>Nouveau : test de fumée non-root, lecture seule, migrations.</td></tr>
+      <tr><td><code>.github/workflows/ci.yml</code></td><td>Job <code>images</code> (Hadolint, build, Trivy, test de fumée), ajouté à quality-gate.</td></tr>
+      <tr><td>README de l'API et du collecteur, <code>docs/versions.md</code>, <code>docs/backlog-status.md</code>, modèle de menaces, page de la CI</td><td>Documentation, versions, statut.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="criteres">
+  <h2>Critères et preuves</h2>
+  <table>
+    <thead><tr><th>Critère</th><th>Preuve</th><th>Qui</th></tr></thead>
+    <tbody>
+      <tr><td>Hadolint sans erreur</td><td>Étape Hadolint du job <code>images</code>, en local et en CI</td><td>Agent</td></tr>
+      <tr><td>Trivy : aucune CVE critique</td><td>Étape Trivy <code>--severity CRITICAL --exit-code 1</code> du job <code>images</code></td><td>Agent</td></tr>
+      <tr><td>Conteneur lancé sans privilèges root</td><td><code>tests/images/smoke.sh</code> : UID 10001 et 65532 mesurés, lecture seule, sans capacités ; contre-épreuve avec une image en root</td><td>Agent</td></tr>
+    </tbody>
+  </table>
+  <div class="box decision"><strong>Statut attendu</strong>
+    Les trois critères se prouvent en CI. La Definition of Done demande aussi les tests dans le lab : comme APP-001 à APP-008 (décision D4),
+    le ticket passe à <strong>à vérifier</strong> après la fusion, jusqu'au déploiement des images dans le cluster du lab (K8S-001).</div>
+</section>
+
+<section id="etapes">
+  <h2>Étapes de réalisation</h2>
+  <ol class="steps">
+    <li>Relever les versions et les digests réels des images de base et des outils.</li>
+    <li>Écrire les deux Dockerfiles et leurs <code>.dockerignore</code> ; Hadolint.</li>
+    <li>Construire, scanner avec Trivy, relire les CVE hautes.</li>
+    <li>Écrire le test de fumée ; le faire échouer avec une image en root.</li>
+    <li>Ajouter le job <code>images</code> à la CI et à quality-gate.</li>
+    <li>Documentation : README, versions, modèle de menaces, page de la CI, suivi du backlog.</li>
+    <li>Pull Request, CI verte, fusion.</li>
+  </ol>
+  <p>Commandes à lancer par toi : <strong>aucune</strong>. Le déploiement des images dans le lab viendra avec CI-003 et K8S-001.</p>
+</section>
+
+<section id="hors">
+  <h2>Hors périmètre</h2>
+  <table>
+    <thead><tr><th>Sujet</th><th>Ticket</th></tr></thead>
+    <tbody>
+      <tr><td>Publication sur GHCR, étiquette par SHA, digest dans les overlays</td><td>CI-003</td></tr>
+      <tr><td>Rapports Trivy en artefacts, Semgrep, Checkov, démonstration « une image vulnérable est refusée »</td><td>CI-002</td></tr>
+      <tr><td><code>securityContext</code> des pods, Job de migration, <code>readOnlyRootFilesystem</code></td><td>K8S-001</td></tr>
+      <tr><td>Les migrations lisent toute la configuration, donc demandent aussi la clé JWT : à séparer pour que le Job n'ait que l'URL de la base</td><td>K8S-002 (à signaler)</td></tr>
+      <tr><td>Refus à l'admission des images non signées ou non épinglées (Kyverno)</td><td>K8S-007</td></tr>
+      <tr><td>Mise à jour automatique des digests (Renovate ou Dependabot), signature des images, SBOM</td><td>Piste d'amélioration</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="glossaire">
+  <h2>Glossaire</h2>
+  <table>
+    <tbody>
+      <tr><th>Couche</th><td>Une étape d'une image (une instruction du Dockerfile) ; les couches s'empilent et sont partagées entre images.</td></tr>
+      <tr><th>Multi-stage</th><td>Dockerfile en plusieurs étapes ; seule la dernière devient l'image publiée.</td></tr>
+      <tr><th>Digest</th><td>Empreinte SHA-256 des octets d'une image ; ne peut pas changer.</td></tr>
+      <tr><th>Distroless</th><td>Image sans distribution : ni shell, ni gestionnaire de paquets, seulement l'application et ses dépendances d'exécution.</td></tr>
+      <tr><th>UID</th><td>Identifiant numérique d'un utilisateur Linux ; 0 est root.</td></tr>
+      <tr><th>Capacité (capability)</th><td>Un pouvoir particulier de root (ouvrir un port bas, monter un disque…), retirable un par un.</td></tr>
+      <tr><th>CVE</th><td>Vulnérabilité publiée, avec un identifiant et une sévérité.</td></tr>
+      <tr><th>Test de fumée</th><td>Test court qui lance le produit pour vérifier qu'il démarre et répond.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  Plan d'APP-006 · Version 1.0 · 14/12/2026 · Sources : <code>docs/projet/ticket.md</code> (APP-006, K8S-001, CI-002, CI-003), <code>docs/projet/discription de projet.md</code> (outillage, exigences des conteneurs),
+  <code>docs/projet/architecture.html</code> (GHCR, menaces), mesures Hadolint et Trivy du 14/12/2026.
+</footer>
+</main>
+</div>
+
+<script>
+  (function () {
+    var errorBox = document.getElementById('mermaid-error');
+    function showError(e) {
+      console.error('Rendu Mermaid impossible :', e);
+      if (errorBox) { errorBox.style.display = 'block'; }
+    }
+    function render() {
+      var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      window.mermaid.initialize({
+        startOnLoad: false,
+        theme: dark ? 'dark' : 'default',
+        securityLevel: 'strict',
+        flowchart: { htmlLabels: true, curve: 'basis' }
+      });
+      window.mermaid.run({ querySelector: 'pre.mermaid' }).catch(showError);
+    }
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js';
+    s.integrity = 'sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2';
+    s.crossOrigin = 'anonymous';
+    s.onload = function () { try { render(); } catch (e) { showError(e); } };
+    s.onerror = function () { showError('bibliothèque non chargée'); };
+    document.head.appendChild(s);
+  })();
+</script>
+</body>
+</html>
