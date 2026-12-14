@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureShop — Plan d'APP-008 : cache Redis dans l'API</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#1c2330; --muted:#5b6678; --card:#f5f7fa; --line:#dde3ea;
+    --accent:#2563eb; --accent-soft:#e8effd; --ok:#15803d; --ok-soft:#e7f6ec;
+    --warn:#b45309; --warn-soft:#fdf3e4; --bad:#b91c1c; --bad-soft:#fdecec;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f141b; --fg:#e6ebf2; --muted:#9aa6b8; --card:#171e28; --line:#2a3441;
+      --accent:#60a5fa; --accent-soft:#16233a; --ok:#4ade80; --ok-soft:#12261a;
+      --warn:#fbbf24; --warn-soft:#2a2112; --bad:#f87171; --bad-soft:#2c1616;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  .layout{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
+  nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;
+    padding:24px 18px;border-right:1px solid var(--line);background:var(--card)}
+  nav h1{font-size:1.05rem;margin:0 0 4px}
+  nav p{margin:0 0 18px;color:var(--muted);font-size:.85rem}
+  nav a{display:block;padding:5px 10px;margin:1px 0;border-radius:6px;
+    color:var(--fg);text-decoration:none;font-size:.9rem}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  nav .grp{margin:16px 0 4px;padding-left:10px;font-size:.72rem;text-transform:uppercase;
+    letter-spacing:.06em;color:var(--muted)}
+  main{padding:40px clamp(18px,4vw,56px);max-width:1120px}
+  header.hero{margin-bottom:32px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+  header.hero h1{font-size:2rem;margin:0 0 8px}
+  header.hero p{margin:0 0 8px;color:var(--muted);max-width:75ch}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .badge{font-size:.78rem;padding:3px 10px;border-radius:999px;
+    background:var(--accent-soft);color:var(--accent);border:1px solid var(--line)}
+  section{margin:48px 0;scroll-margin-top:16px}
+  h2{font-size:1.5rem;margin:0 0 6px;padding-top:6px}
+  h3{font-size:1.12rem;margin:28px 0 8px}
+  p{max-width:80ch}
+  p.lead{color:var(--muted);margin:0 0 16px}
+  .diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px;margin:14px 0 6px;overflow:auto;text-align:center}
+  .diagram pre.mermaid{margin:0;background:transparent;text-align:center;font-family:inherit;white-space:pre}
+  .caption{font-size:.85rem;color:var(--muted);margin:0 0 18px;text-align:center;max-width:none}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.92rem}
+  th,td{padding:8px 12px;border:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:var(--card);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;
+    background:var(--card);padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
+  pre.code{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    overflow:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:12px 0}
+  pre.code code{background:none;border:0;padding:0;font-size:inherit}
+  .box{border-left:4px solid var(--accent);background:var(--accent-soft);
+    padding:10px 16px;border-radius:0 8px 8px 0;margin:16px 0;max-width:none}
+  .box > strong:first-child{display:block;margin-bottom:2px}
+  .box.retenir{border-color:var(--ok);background:var(--ok-soft)}
+  .box.piege{border-color:var(--bad);background:var(--bad-soft)}
+  .box.decision{border-color:var(--warn);background:var(--warn-soft)}
+  .box ul{margin:4px 0 0;padding-left:20px}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:14px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h4{margin:0 0 6px;font-size:1rem}
+  .card p,.card ul{margin:0;color:var(--muted);font-size:.92rem}
+  .card ul{padding-left:18px}
+  .tag{display:inline-block;font-size:.76rem;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+  .tag.ok{background:var(--ok);color:var(--bg);border-color:var(--ok)}
+  .tag.wait{background:var(--warn-soft);color:var(--warn)}
+  ol.steps{padding-left:22px}
+  ol.steps li{margin:6px 0}
+  #mermaid-error{display:none;margin:0 0 24px}
+  footer{margin:60px 0 20px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:16px}
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+  }
+  @media print{ nav{display:none} .layout{display:block} .diagram{break-inside:avoid} }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav aria-label="Sommaire">
+  <h1>Plan d'APP-008</h1>
+  <p>Cache Redis dans l'API</p>
+  <div class="grp">Le ticket</div>
+  <a href="#ticket">Ce que demande le ticket</a>
+  <a href="#decisions">Décisions</a>
+  <div class="grp">Le cours</div>
+  <a href="#cours-pourquoi">1. Pourquoi un cache</a>
+  <a href="#cours-aside">2. Le cache-aside</a>
+  <a href="#cours-invalidation">3. Durée de vie et invalidation</a>
+  <a href="#cours-degrade">4. Redis en panne</a>
+  <a href="#cours-securite">5. Ce qu'on ne met jamais en cache</a>
+  <a href="#cours-pollution">6. La pollution du cache</a>
+  <a href="#cours-niveaux">7. Deux niveaux de cache</a>
+  <a href="#cours-mesure">8. Mesurer le cache</a>
+  <div class="grp">Le plan</div>
+  <a href="#conception">Conception</a>
+  <a href="#fichiers">Fichiers touchés</a>
+  <a href="#tests">Tests</a>
+  <a href="#criteres">Critères et preuves</a>
+  <a href="#etapes">Étapes de réalisation</a>
+  <a href="#hors">Hors périmètre</a>
+  <a href="#glossaire">Glossaire</a>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>APP-008 — Cache Redis dans l'API</h1>
+  <p>Ce document est à la fois le <strong>plan</strong> du ticket et un <strong>support de cours</strong>. Chaque choix est précédé de la notion qui le justifie.</p>
+  <p>Statut : <span class="tag ok">plan appliqué le 14/12/2026</span> · Priorité P1 · 5 points · Dépendances APP-002 et APP-003 <span class="tag wait">à vérifier (code fusionné, preuve du lab en attente)</span> · Branche <code>feat/APP-008-cache-redis</code></p>
+  <div class="badges">
+    <span class="badge">Redis 8.12</span><span class="badge">redis-py 8.1.0</span><span class="badge">cache-aside</span>
+    <span class="badge">FastAPI</span><span class="badge">Prometheus</span><span class="badge">pytest</span>
+  </div>
+</header>
+
+<div id="mermaid-error" class="box piege" role="alert">
+  Les diagrammes n'ont pas pu être rendus (bibliothèque Mermaid inaccessible, probablement faute de connexion Internet).
+  Leur texte source reste lisible dans la page.
+</div>
+
+<section id="ticket">
+  <h2>Ce que demande le ticket</h2>
+  <p class="lead">Extrait de <code>docs/projet/ticket.md</code>, reformulé.</p>
+  <p>Mettre le <strong>catalogue</strong> (<code>GET /products</code>) en cache dans Redis selon le schéma <em>cache-aside</em>, avec un délai court vers Redis,
+    une invalidation à chaque création ou modification de produit, et trois compteurs : <code>cache_hits_total</code>, <code>cache_misses_total</code>, <code>cache_errors_total</code>.
+    Redis ne doit contenir aucune donnée de sécurité qui doit survivre (la révocation des jetons reste en base, ADR-21).</p>
+  <table>
+    <thead><tr><th>Critère d'acceptation</th><th>En une phrase</th></tr></thead>
+    <tbody>
+      <tr><td>Tests de réussite, d'absence, d'expiration et d'invalidation du cache (Redis en conteneur, en CI ou sur le lab).</td><td>On prouve, sur un vrai Redis, que le cache sert, expire et se vide quand il le faut.</td></tr>
+      <tr><td>L'API répond normalement quand Redis est arrêté (lecture en base).</td><td>Redis est un accélérateur, jamais une dépendance.</td></tr>
+      <tr><td>Aucune commande ni donnée personnelle n'est stockée dans Redis.</td><td>Seul le catalogue public y entre.</td></tr>
+      <tr><td>Les métriques sont exposées sur <code>/metrics</code>.</td><td>Les trois compteurs apparaissent sur le port 9000 (APP-003).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="decisions">
+  <h2>Décisions</h2>
+  <p class="lead">Proposées dans ce plan et appliquées dans la même Pull Request, à ta demande (« propose le plan et fait le »). Chacune peut être revue avant la fusion.</p>
+  <table>
+    <thead><tr><th>#</th><th>Décision</th><th>Alternative écartée</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td>Cache <strong>désactivé</strong> tant que <code>SECURESHOP_REDIS_URL</code> n'est pas défini.</td><td>Redis obligatoire au démarrage.</td><td>L'API tourne aujourd'hui sans Redis (K8S-008 n'est pas fait) ; Redis reste un accélérateur, jamais une condition pour démarrer.</td></tr>
+      <tr><td>D2</td><td>Invalidation de la liste par un <strong>numéro de génération</strong> (<code>INCR</code>), pas en supprimant les clés une à une.</td><td>Chercher et supprimer toutes les clés <code>products:list:*</code>.</td><td>Trouver ces clés exige <code>KEYS</code> ou <code>SCAN</code> ; <code>KEYS</code> bloque Redis et sera interdit par l'ACL (K8S-008). Voir la <a href="#cours-invalidation">leçon 3</a>.</td></tr>
+      <tr><td>D3</td><td><strong>Coupe-circuit</strong> : après une erreur Redis, l'API ne l'interroge plus pendant 5 secondes.</td><td>Réessayer Redis à chaque requête.</td><td>Un Redis injoignable coûterait jusqu'à 3 × 100 ms à <em>chaque</em> requête. Voir la <a href="#cours-degrade">leçon 4</a>.</td></tr>
+      <tr><td>D4</td><td>Seules les pages « normales » de la liste sont mises en cache (20, 50 ou 100 produits, 10 premières pages) ; jamais une réponse 404.</td><td>Mettre en cache toute combinaison de <code>limit</code> et <code>offset</code>.</td><td>Sinon n'importe qui remplit Redis de pages inutiles et chasse les bonnes. Voir la <a href="#cours-pollution">leçon 6</a>.</td></tr>
+      <tr><td>D5</td><td>Le stock affiché peut avoir jusqu'à 120 s de retard ; une commande n'invalide pas le cache.</td><td>Invalider le catalogue à chaque commande.</td><td>Au Black Friday, chaque commande viderait le cache, qui ne servirait plus à rien. Le vrai contrôle du stock reste l'<code>UPDATE … WHERE stock &gt;= q</code> d'APP-002 : on ne peut pas commander ce qui n'existe plus.</td></tr>
+      <tr><td>D6</td><td>Les compteurs de rate limiting applicatif (option du ticket) ne sont <strong>pas</strong> faits.</td><td>Les ajouter dans Redis.</td><td>Le ralentissement des connexions existe déjà, en base (APP-001, décision D7) ; Nginx et Cloudflare limitent aussi (ANS-007).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="cours-pourquoi">
+  <h2>Leçon 1 — Pourquoi un cache</h2>
+  <p>Constat 2 de l'audit : <strong>trois heures d'indisponibilité au dernier Black Friday</strong>. Le catalogue est la page la plus lue, des milliers de fois par minute,
+    alors qu'il change quelques fois par jour. Sans cache, chaque lecture interroge PostgreSQL : la base sature, et les commandes, qui en ont vraiment besoin, attendent derrière.</p>
+  <div class="cols">
+    <div class="card"><h4>Sans cache</h4><p>10 000 lectures du catalogue = 20 000 requêtes SQL (la page et le total).</p></div>
+    <div class="card"><h4>Avec cache, durée de vie 120 s</h4><p>10 000 lectures pendant 2 minutes = <strong>2</strong> requêtes SQL par page ; Redis sert le reste en moins d'une milliseconde.</p></div>
+    <div class="card"><h4>Pourquoi Redis et pas la mémoire du processus</h4><p>Les pods sont plusieurs (2 à 5 avec le HPA) : un cache partagé est rempli une fois pour tous, et vidé une fois pour tous (ADR-9).</p></div>
+  </div>
+  <div class="box retenir"><strong>À retenir</strong>
+    Un cache se justifie pour une donnée <strong>lue souvent, modifiée rarement, et identique pour tout le monde</strong>. Le catalogue coche les trois cases ; une commande n'en coche aucune.</div>
+</section>
+
+<section id="cours-aside">
+  <h2>Leçon 2 — Le schéma cache-aside</h2>
+  <p>Dans le <em>cache-aside</em> (« cache à côté »), c'est l'application qui gère le cache. Redis ne connaît pas la base : il garde seulement ce que l'API lui confie.</p>
+  <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant A as API
+  participant R as Redis
+  participant D as PostgreSQL
+  A->>R: GET products:list:v1:g7:20:0
+  alt présent (hit)
+    R-->>A: page en JSON
+    Note over A: cache_hits_total + 1
+  else absent (miss)
+    R-->>A: rien
+    Note over A: cache_misses_total + 1
+    A->>D: SELECT … LIMIT 20 OFFSET 0
+    D-->>A: produits
+    A->>R: SET products:list:v1:g7:20:0 EX 120
+  end
+  </pre></div>
+  <p class="caption">Figure 1 — Une lecture du catalogue. Au premier passage, la base répond ; ensuite, Redis répond.</p>
+  <div class="box retenir"><strong>À retenir</strong>
+    Lire le cache, sinon lire la base <strong>et</strong> remplir le cache. Écrire en base, puis <strong>invalider</strong> le cache. La base reste la seule source de vérité.</div>
+</section>
+
+<section id="cours-invalidation">
+  <h2>Leçon 3 — Durée de vie et invalidation</h2>
+  <p>Un cache peut devenir faux : un produit change de prix, mais Redis garde l'ancien. Deux mécanismes se complètent.</p>
+  <table>
+    <thead><tr><th>Mécanisme</th><th>Comment</th><th>Rôle</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Durée de vie</strong> (TTL)</td><td><code>SET … EX 120</code> : Redis efface la clé tout seul après 120 s</td><td>Filet de sécurité : même si une invalidation se perd, l'erreur ne dure pas plus de 120 s.</td></tr>
+      <tr><td><strong>Invalidation</strong></td><td>À chaque création ou modification de produit, l'API rend les anciennes entrées inutilisables</td><td>Le changement est visible tout de suite, sans attendre le TTL.</td></tr>
+    </tbody>
+  </table>
+  <h3>Le problème des pages de la liste</h3>
+  <p>La liste est paginée : il existe une clé par page (<code>limit</code> et <code>offset</code>). Quand un produit change, <strong>toutes</strong> les pages peuvent changer.
+    Supprimer « toutes les clés qui commencent par <code>products:list</code> » demande de les chercher avec <code>KEYS</code>, qui bloque Redis entier pendant la recherche
+    et sera interdit à l'API par l'ACL (K8S-008).</p>
+  <h3>La solution : un numéro de génération</h3>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph avant["Avant la modification"]
+    g7["products:list:v1:gen = 7"] --> k7["products:list:v1:g7:20:0<br/>products:list:v1:g7:20:20<br/>…"]
+  end
+  put["PUT /products/{id}<br/>commit en base"] --> incr["INCR products:list:v1:gen<br/>→ 8"]
+  incr --> del["DEL product:v1:{id}"]
+  subgraph apres["Après"]
+    g8["gen = 8"] --> k8["products:list:v1:g8:20:0<br/>(absente : relue en base)"]
+  end
+  k7 -.->|"plus jamais lues,<br/>effacées par leur TTL"| poubelle(["expiration"])
+  </pre></div>
+  <p class="caption">Figure 2 — Une seule commande <code>INCR</code> rend toutes les anciennes pages invisibles d'un coup.</p>
+  <p>Le numéro fait partie du nom de chaque clé de page. L'incrémenter change le nom de toutes les pages à venir : les anciennes ne sont plus jamais demandées et disparaissent à l'expiration de leur TTL.
+    Le <code>v1</code> joue le même rôle pour le format : si la forme d'un produit change un jour, passer à <code>v2</code> évite de relire d'anciennes entrées au mauvais format.</p>
+  <div class="box piege"><strong>Une course connue du cache-aside</strong>
+    Une lecture commence, lit l'ancien produit en base ; entre-temps une modification est validée et invalide le cache ; la lecture termine et écrit l'ancien produit dans le cache.
+    Ce cas est rare, et le TTL de 120 s le corrige. C'est pour cela qu'on garde un TTL court, même avec l'invalidation.</div>
+</section>
+
+<section id="cours-degrade">
+  <h2>Leçon 4 — Quand Redis tombe</h2>
+  <p>Exigence du ticket : l'API répond <strong>normalement</strong> quand Redis est arrêté. Redis est un accélérateur : sans lui, l'API est plus lente, mais juste.</p>
+  <table>
+    <thead><tr><th>Mesure</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>Délai de 100 ms pour se connecter et pour chaque commande</td><td>Sans délai, une requête attendrait Redis plusieurs secondes : le cache censé accélérer l'API la ralentirait.</td></tr>
+      <tr><td>Toute erreur Redis devient un « miss » : on lit en base</td><td>Le client reçoit sa réponse ; l'erreur est comptée dans <code>cache_errors_total</code> et journalisée.</td></tr>
+      <tr><td>Coupe-circuit de 5 s après une erreur</td><td>Si Redis ne répond plus, chaque requête perdrait jusqu'à 300 ms. Après une erreur, l'API l'ignore 5 s, puis réessaie.</td></tr>
+      <tr><td>Aucun Redis configuré : cache désactivé</td><td>L'API démarre et fonctionne sans Redis (décision D1).</td></tr>
+    </tbody>
+  </table>
+  <div class="diagram"><pre class="mermaid">
+stateDiagram-v2
+  [*] --> Ferme
+  Ferme: Fermé : Redis interrogé
+  Ouvert: Ouvert : Redis ignoré, lecture en base
+  Ferme --> Ouvert: erreur Redis (cache_errors_total + 1)
+  Ouvert --> Ferme: 5 s écoulées, on réessaie
+  </pre></div>
+  <p class="caption">Figure 3 — Le coupe-circuit. « Ouvert » veut dire que le circuit vers Redis est coupé, comme un disjoncteur.</p>
+  <div class="box retenir"><strong>À retenir</strong>
+    Un cache ne doit jamais devenir un point de panne. C'est aussi pour cela que la révocation des jetons n'est <strong>pas</strong> dans Redis (ADR-21) :
+    une donnée de sécurité qui peut disparaître (panne, éviction) n'est pas une donnée de sécurité.</div>
+</section>
+
+<section id="cours-securite">
+  <h2>Leçon 5 — Ce qu'on ne met jamais en cache</h2>
+  <table>
+    <thead><tr><th>Donnée</th><th>En cache ?</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>Catalogue public (nom, description, prix, stock)</td><td>✅ Oui</td><td>Identique pour tout le monde, déjà public.</td></tr>
+      <tr><td>Commandes, adresses</td><td>❌ Non</td><td>Données personnelles ; une erreur de clé montrerait la commande d'un client à un autre.</td></tr>
+      <tr><td>Comptes, e-mails, hachages de mot de passe</td><td>❌ Non</td><td>Données personnelles et secrets ; Redis n'est pas chiffré au repos.</td></tr>
+      <tr><td>Jetons révoqués</td><td>❌ Non</td><td>Une éviction rendrait le jeton de nouveau valide (revue technique C2, ADR-21).</td></tr>
+      <tr><td>Réponses 404</td><td>❌ Non</td><td>Des UUID inventés rempliraient Redis (leçon 6).</td></tr>
+    </tbody>
+  </table>
+  <p>Le code applique la règle par construction : le seul module qui écrit dans Redis est le cache du catalogue, et les routes <code>/auth</code> et <code>/orders</code> ne le connaissent pas.
+    Un test le vérifie : après une inscription, une connexion et une commande, Redis ne contient que des clés <code>product…</code>, et aucune valeur ne contient l'e-mail du client.</p>
+  <div class="box"><strong>Défense en profondeur sur la lecture</strong>
+    Chaque valeur lue dans Redis est revalidée par Pydantic avant d'être renvoyée. Une valeur corrompue, ou écrite par quelqu'un d'autre que l'API, est rejetée et comptée comme une erreur : on relit la base.</div>
+</section>
+
+<section id="cours-pollution">
+  <h2>Leçon 6 — La pollution du cache</h2>
+  <p>Redis a une mémoire limitée (<code>maxmemory</code>, K8S-008). Quand elle est pleine, il efface les clés les moins utilisées (<code>allkeys-lru</code>).
+    Un attaquant qui demande <code>/products?limit=7&amp;offset=91234</code>, puis <code>limit=8&amp;offset=91235</code>, etc., créerait des millions de pages inutiles :
+    les vraies pages seraient chassées et la base reprendrait toute la charge. C'est le même piège que la cardinalité des métriques (APP-003).</p>
+  <table>
+    <thead><tr><th>Requête</th><th>Mise en cache ?</th></tr></thead>
+    <tbody>
+      <tr><td><code>limit</code> de 20, 50 ou 100, <code>offset</code> multiple de <code>limit</code>, dans les 10 premières pages</td><td>✅ Oui : 30 clés au plus par génération</td></tr>
+      <tr><td>Toute autre combinaison</td><td>❌ Non : lue en base, comme avant</td></tr>
+      <tr><td>Fiche d'un produit existant</td><td>✅ Oui : une clé par produit réel</td></tr>
+      <tr><td>Fiche d'un produit inexistant (404)</td><td>❌ Non</td></tr>
+    </tbody>
+  </table>
+  <div class="box retenir"><strong>À retenir</strong>
+    Le nombre de clés qu'un client peut créer doit être <strong>borné</strong>, et indépendant de ce qu'il envoie.</div>
+</section>
+
+<section id="cours-niveaux">
+  <h2>Leçon 7 — Deux niveaux de cache</h2>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  c(["Client"]) --> cdn["Cloudflare ou proxy_cache Nginx<br/>niveau 1 : réponse HTTP entière<br/>Cache-Control: public, max-age=60"]
+  cdn -->|"absente ou expirée"| api["API"]
+  api --> redis["Redis<br/>niveau 2 : données du catalogue<br/>TTL 120 s"]
+  redis -->|"absentes"| pg[("PostgreSQL")]
+  </pre></div>
+  <p class="caption">Figure 4 — Le CDN absorbe la majorité des lectures ; Redis absorbe ce qui passe, et protège la base.</p>
+  <table>
+    <thead><tr><th>En-tête</th><th>Où</th><th>Effet</th></tr></thead>
+    <tbody>
+      <tr><td><code>Cache-Control: public, max-age=60</code></td><td><code>GET /products</code>, <code>GET /products/{id}</code></td><td>Le CDN et le navigateur peuvent garder la réponse 60 s.</td></tr>
+      <tr><td><code>Cache-Control: no-store</code></td><td><code>/auth/*</code>, <code>/orders*</code>, toute requête avec <code>Authorization</code></td><td>Personne ne garde la réponse (web cache deception, M8).</td></tr>
+    </tbody>
+  </table>
+  <p>Ces en-têtes existent depuis APP-002 ; APP-008 vérifie qu'une réponse servie depuis Redis porte <strong>les mêmes</strong> en-têtes qu'une réponse lue en base.</p>
+</section>
+
+<section id="cours-mesure">
+  <h2>Leçon 8 — Mesurer le cache</h2>
+  <p>Un cache qu'on ne mesure pas peut ne servir à rien sans que personne le sache. Le chiffre clé est le <strong>taux de réussite</strong> :</p>
+  <pre class="code"><code>taux de réussite = hits / (hits + misses)
+
+sum(rate(cache_hits_total[5m]))
+  / (sum(rate(cache_hits_total[5m])) + sum(rate(cache_misses_total[5m])))</code></pre>
+  <table>
+    <thead><tr><th>Métrique</th><th>Labels</th><th>Ce qu'elle dit</th></tr></thead>
+    <tbody>
+      <tr><td><code>cache_hits_total</code></td><td><code>entity</code> (<code>product_list</code>, <code>product</code>)</td><td>Réponses servies par Redis</td></tr>
+      <tr><td><code>cache_misses_total</code></td><td><code>entity</code></td><td>Lectures parties en base</td></tr>
+      <tr><td><code>cache_errors_total</code></td><td><code>operation</code> (<code>get</code>, <code>set</code>, <code>invalidate</code>, <code>decode</code>)</td><td>Redis en panne, trop lent, ou valeur corrompue</td></tr>
+    </tbody>
+  </table>
+  <p>Ces compteurs rejoignent le registre d'APP-003 et sont exposés sur le port 9000. Le tableau de bord Grafana viendra avec K8S-006.</p>
+</section>
+
+<section id="conception">
+  <h2>Conception</h2>
+  <div class="diagram"><pre class="mermaid">
+flowchart TB
+  subgraph api["Pod api-python"]
+    routes["catalog.py<br/>GET /products, GET /products/{id}<br/>POST, PUT /products"]
+    cache["cache.py — ProductCache<br/>get_page / set_page<br/>get_product / set_product<br/>invalidate(product_id)<br/>coupe-circuit 5 s"]
+    metrics["metrics.py<br/>cache_hits_total, cache_misses_total,<br/>cache_errors_total"]
+    routes --> cache
+    cache --> metrics
+  end
+  cache -->|"timeout 100 ms"| redis[("Redis<br/>K8S-008")]
+  routes --> pg[("PostgreSQL")]
+  orders["orders.py, auth.py"] --> pg
+  orders -.-x|"aucun accès"| redis
+  </pre></div>
+  <p class="caption">Figure 5 — Seul le catalogue parle à Redis.</p>
+  <table>
+    <thead><tr><th>Clé Redis</th><th>Contenu</th><th>Durée de vie</th></tr></thead>
+    <tbody>
+      <tr><td><code>products:list:v1:gen</code></td><td>Numéro de génération des pages (entier)</td><td>Aucune : un simple compteur</td></tr>
+      <tr><td><code>products:list:v1:g{gen}:{limit}:{offset}</code></td><td>Une page du catalogue, en JSON</td><td>120 s (réglable de 1 à 300 s)</td></tr>
+      <tr><td><code>product:v1:{id}</code></td><td>Un produit, en JSON</td><td>120 s</td></tr>
+    </tbody>
+  </table>
+  <h3>Choix de réalisation, et pourquoi</h3>
+  <table>
+    <thead><tr><th>Choix</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>Client officiel <code>redis==8.1.0</code>, synchrone</td><td>Les routes du catalogue sont synchrones (exécutées dans le pool de threads) ; un client asynchrone n'apporterait rien ici.</td></tr>
+      <tr><td><code>SECURESHOP_REDIS_URL</code> en <code>SecretStr</code></td><td>L'URL contient le mot de passe de l'utilisateur ACL (K8S-008) : jamais affichée ni journalisée.</td></tr>
+      <tr><td>Client créé au démarrage (<em>lifespan</em>), une seule fois</td><td>Un pool de connexions partagé ; les tests injectent leur Redis par la même voie que la configuration.</td></tr>
+      <tr><td>Invalidation <strong>après</strong> le commit en base</td><td>Invalider avant laisserait une lecture remettre l'ancienne valeur dans le cache avant la fin de l'écriture.</td></tr>
+      <tr><td>Journaux : nom de l'exception seulement</td><td>Le message d'erreur peut contenir l'URL, donc le mot de passe.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="fichiers">
+  <h2>Fichiers touchés</h2>
+  <table>
+    <thead><tr><th>Fichier</th><th>Changement</th></tr></thead>
+    <tbody>
+      <tr><td><code>apps/api-python/app/cache.py</code></td><td>Nouveau : <code>ProductCache</code>, clés, coupe-circuit, pages admises.</td></tr>
+      <tr><td><code>apps/api-python/app/catalog.py</code></td><td>Lecture par le cache, invalidation après chaque écriture.</td></tr>
+      <tr><td><code>apps/api-python/app/metrics.py</code></td><td>Les trois compteurs du cache.</td></tr>
+      <tr><td><code>apps/api-python/app/main.py</code>, <code>app/config.py</code></td><td>Client Redis créé au démarrage ; <code>redis_url</code>, <code>cache_ttl_seconds</code>, <code>redis_timeout_seconds</code>.</td></tr>
+      <tr><td><code>apps/api-python/pyproject.toml</code>, <code>uv.lock</code></td><td><code>redis==8.1.0</code>.</td></tr>
+      <tr><td><code>apps/api-python/tests/test_cache.py</code>, <code>tests/conftest.py</code></td><td>Tests sur un Redis en conteneur (testcontainers en local, service en CI).</td></tr>
+      <tr><td><code>.github/workflows/ci.yml</code></td><td>Service <code>redis:8.12.2-alpine3.23</code> dans le job python, comme PostgreSQL.</td></tr>
+      <tr><td>README, <code>docs/versions.md</code>, <code>docs/backlog-status.md</code>, modèle de menaces</td><td>Documentation, versions, statut.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="tests">
+  <h2>Tests</h2>
+  <p class="lead">Sur un vrai Redis : testcontainers en local, service du runner en CI. Redis arrêté est simulé par une URL vers un port fermé.</p>
+  <table>
+    <thead><tr><th>Test</th><th>Ce qu'il prouve</th></tr></thead>
+    <tbody>
+      <tr><td><code>test_second_read_is_served_from_cache</code></td><td>Réussite : une modification faite directement en base n'est pas vue tant que le cache est valide.</td></tr>
+      <tr><td><code>test_first_read_is_a_miss_then_fills_the_cache</code></td><td>Absence : la base répond, puis la clé existe avec un TTL.</td></tr>
+      <tr><td><code>test_entry_expires_after_ttl</code></td><td>Expiration : après le TTL, la base est relue.</td></tr>
+      <tr><td><code>test_update_invalidates_list_and_product</code>, <code>test_create_invalidates_list</code></td><td>Invalidation : le changement est visible tout de suite.</td></tr>
+      <tr><td><code>test_api_works_when_redis_is_down</code></td><td>Redis arrêté : 200, données lues en base, erreur comptée.</td></tr>
+      <tr><td><code>test_circuit_breaker_skips_redis_after_error</code></td><td>Après une erreur, Redis n'est plus interrogé pendant 5 s.</td></tr>
+      <tr><td><code>test_no_personal_data_in_redis</code></td><td>Après inscription, connexion et commande : uniquement des clés <code>product…</code>, sans e-mail.</td></tr>
+      <tr><td><code>test_unusual_pages_and_404_are_not_cached</code></td><td>Pollution du cache impossible.</td></tr>
+      <tr><td><code>test_corrupted_entry_is_ignored</code></td><td>Une valeur invalide dans Redis est rejetée, la base répond.</td></tr>
+      <tr><td><code>test_cached_response_keeps_cache_control</code></td><td>Mêmes en-têtes, depuis Redis ou depuis la base.</td></tr>
+      <tr><td><code>test_cache_metrics_exposed</code></td><td>Les trois compteurs sur le port 9000.</td></tr>
+      <tr><td><code>test_cache_disabled_without_redis_url</code></td><td>Sans configuration, l'API fonctionne comme avant.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="criteres">
+  <h2>Critères et preuves</h2>
+  <table>
+    <thead><tr><th>Critère</th><th>Preuve</th><th>Qui</th></tr></thead>
+    <tbody>
+      <tr><td>Réussite, absence, expiration, invalidation</td><td>Tests ci-dessus, verts sur un Redis en conteneur en local et en CI</td><td>Agent</td></tr>
+      <tr><td>L'API répond quand Redis est arrêté</td><td><code>test_api_works_when_redis_is_down</code>, <code>test_circuit_breaker_skips_redis_after_error</code></td><td>Agent</td></tr>
+      <tr><td>Aucune commande ni donnée personnelle dans Redis</td><td><code>test_no_personal_data_in_redis</code> ; seul <code>cache.py</code> écrit dans Redis</td><td>Agent</td></tr>
+      <tr><td>Métriques sur <code>/metrics</code></td><td><code>test_cache_metrics_exposed</code></td><td>Agent</td></tr>
+    </tbody>
+  </table>
+  <div class="box decision"><strong>Statut attendu</strong>
+    Les quatre critères se prouvent en CI : le ticket accepte « Redis en conteneur, en CI ». Le ticket peut donc passer à <strong>terminé</strong> après la fusion,
+    même si ses dépendances APP-002 et APP-003 attendent encore leur preuve du lab.</div>
+</section>
+
+<section id="etapes">
+  <h2>Étapes de réalisation</h2>
+  <ol class="steps">
+    <li>Ajouter <code>redis==8.1.0</code> ; un Redis de test dans <code>conftest.py</code> et dans le job python de la CI.</li>
+    <li>Écrire <code>app/cache.py</code> et ses tests (réussite, absence, expiration, coupe-circuit, valeur corrompue).</li>
+    <li>Brancher le cache dans <code>catalog.py</code> ; tests d'invalidation, de pages admises et d'en-têtes.</li>
+    <li>Métriques du cache, et test d'exposition sur le port 9000.</li>
+    <li>Test « aucune donnée personnelle » et test « Redis arrêté ».</li>
+    <li>Contrôles locaux : ruff, pytest et couverture, Bandit, pre-commit, gitleaks.</li>
+    <li>Documentation : README, versions, modèle de menaces, suivi du backlog.</li>
+    <li>Pull Request, CI verte, fusion.</li>
+  </ol>
+  <p>Commandes à lancer par toi : <strong>aucune</strong>. Redis dans le cluster arrive avec K8S-008.</p>
+</section>
+
+<section id="hors">
+  <h2>Hors périmètre</h2>
+  <table>
+    <thead><tr><th>Sujet</th><th>Ticket</th></tr></thead>
+    <tbody>
+      <tr><td>Déploiement de Redis, ACL (<code>FLUSHALL</code>, <code>CONFIG</code>, <code>KEYS</code> interdits), mot de passe en Secret, <code>maxmemory</code></td><td>K8S-008</td></tr>
+      <tr><td>NetworkPolicy : seul <code>api-python</code> joint le port 6379</td><td>K8S-004</td></tr>
+      <tr><td>Tableau de bord du taux de réussite, exporter Redis</td><td>K8S-006</td></tr>
+      <tr><td>Rate limiting applicatif dans Redis (option du ticket)</td><td>Non fait : décision D6</td></tr>
+      <tr><td>Tests de cache poisoning et de web cache deception sur le lab</td><td>SEC-004</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="glossaire">
+  <h2>Glossaire</h2>
+  <table>
+    <tbody>
+      <tr><th>Cache-aside</th><td>L'application lit le cache, sinon la base, et remplit le cache elle-même.</td></tr>
+      <tr><th>Hit / miss</th><td>Réussite (la donnée était en cache) / absence (il a fallu lire la base).</td></tr>
+      <tr><th>TTL</th><td><em>Time to live</em> : durée de vie d'une clé, après laquelle Redis l'efface.</td></tr>
+      <tr><th>Invalidation</th><td>Rendre une entrée du cache inutilisable parce que la donnée a changé.</td></tr>
+      <tr><th>Génération</th><td>Numéro inclus dans le nom des clés ; l'incrémenter invalide toutes les anciennes d'un coup.</td></tr>
+      <tr><th>Éviction (LRU)</th><td>Quand la mémoire est pleine, Redis efface les clés les moins récemment utilisées.</td></tr>
+      <tr><th>Coupe-circuit</th><td>Après une panne, on arrête d'appeler un service pendant un moment, pour ne pas ralentir tout le reste.</td></tr>
+      <tr><th>Pollution du cache</th><td>Remplir le cache de données inutiles pour en chasser les utiles.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  Plan d'APP-008 · Version 1.0 · 14/12/2026 · Sources : <code>docs/projet/ticket.md</code> (APP-008, K8S-008), <code>docs/projet/architecture.html</code> (section 9, figures 10 et 13, ADR-9 et ADR-21),
+  <code>docs/projet/revue technique.md</code> (C2), code de <code>apps/api-python</code> après APP-003.
+</footer>
+</main>
+</div>
+
+<script>
+  (function () {
+    var errorBox = document.getElementById('mermaid-error');
+    function showError(e) {
+      console.error('Rendu Mermaid impossible :', e);
+      if (errorBox) { errorBox.style.display = 'block'; }
+    }
+    function render() {
+      var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      window.mermaid.initialize({
+        startOnLoad: false,
+        theme: dark ? 'dark' : 'default',
+        securityLevel: 'strict',
+        flowchart: { htmlLabels: true, curve: 'basis' }
+      });
+      window.mermaid.run({ querySelector: 'pre.mermaid' }).catch(showError);
+    }
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js';
+    s.integrity = 'sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2';
+    s.crossOrigin = 'anonymous';
+    s.onload = function () { try { render(); } catch (e) { showError(e); } };
+    s.onerror = function () { showError('bibliothèque non chargée'); };
+    document.head.appendChild(s);
+  })();
+</script>
+</body>
+</html>
