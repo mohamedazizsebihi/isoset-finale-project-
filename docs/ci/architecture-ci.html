@@ -281,13 +281,13 @@ flowchart TB
         <td><code>ansible-lint</code> · <code>molecule test --all</code> (driver Docker)</td><td>—</td>
         <td>Molecule applique chaque rôle deux fois dans un conteneur jetable pour prouver l'idempotence, sans toucher aux serveurs du lab.</td></tr>
       <tr><td><code>images</code></td><td><span class="tag">actif</span></td>
-        <td>Hadolint · <code>docker build</code> · rapports Trivy · Trivy bloquant (CVE critiques) · test de fumée · artefact <code>rapports-images</code></td><td>—</td>
+        <td>Hadolint · <code>docker build</code> · rapports Trivy · Trivy bloquant (CVE critiques) · test de fumée · artefact <code>rapports-images</code></td><td>1 min à 1 min 20</td>
         <td>Ce qui part en production est l'image ; elle se vérifie construite et lancée, pas seulement en lisant le Dockerfile.</td></tr>
       <tr><td><code>sast</code></td><td><span class="tag">toujours</span></td>
-        <td>Bandit · Semgrep · Checkov · Trivy config · artefact <code>rapports-sast</code></td><td>—</td>
+        <td>Bandit · Semgrep · Checkov · Trivy config · artefact <code>rapports-sast</code></td><td>50 s environ</td>
         <td>Chaque outil publie son rapport complet, puis bloque sur son niveau le plus grave (CI-002).</td></tr>
       <tr><td><code>gates</code></td><td><span class="tag">toujours</span></td>
-        <td><code>tests/security/gates.sh</code> : faux secret, image Debian 10, Dockerfile en root</td><td>—</td>
+        <td><code>tests/security/gates.sh</code> : faux secret, image Debian 10, Dockerfile en root</td><td>35 à 50 s</td>
         <td>Prouve à chaque run que les scans bloquants bloquent encore (canaris).</td></tr>
       <tr><td><code>quality-gate</code></td><td><span class="tag req">requis</span></td>
         <td>Lit <code>needs.*.result</code> : refuse <code>failure</code> et <code>cancelled</code>.</td><td>2 à 5 s</td>
