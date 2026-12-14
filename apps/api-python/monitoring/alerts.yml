@@ -1,0 +1,42 @@
+# Règles d'alerte de l'API (APP-003), au format Prometheus.
+# Testées par promtool (alerts_test.yml) ; chargées dans le cluster par K8S-006.
+groups:
+  - name: secureshop-api
+    rules:
+      # Pourquoi max() : l'alerte ne sonne que si AUCUN pod ne joint la base. Un seul pod
+      # en difficulté relève d'un autre problème (réseau du nœud, pool saturé).
+      # Pourquoi for: 2m : un redémarrage de PostgreSQL de quelques secondes ne doit
+      # réveiller personne ; une alerte qui sonne pour rien finit ignorée.
+      - alert: ApiDatabaseDown
+        expr: max(api_db_up) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "L'API ne joint plus PostgreSQL depuis 2 minutes"
+          runbook_url: "https://github.com/mohamedazizsebihi/isoset-finale-project-/blob/main/docs/runbooks/api-base-indisponible.md"
+
+      # Pourquoi : si plus aucun pod n'est lu par Prometheus, api_db_up disparaît et
+      # ApiDatabaseDown ne peut plus sonner. Cette règle couvre ce silence.
+      - alert: ApiMetricsMissing
+        expr: absent(api_db_up)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus ne reçoit plus aucune métrique de l'API depuis 5 minutes"
+          runbook_url: "https://github.com/mohamedazizsebihi/isoset-finale-project-/blob/main/docs/runbooks/api-base-indisponible.md"
+
+      # Pourquoi un taux et non un nombre : 10 erreurs sur 20 requêtes est grave, 10 sur
+      # 100 000 ne l'est pas. Pourquoi 5 % pendant 5 minutes : au-delà de quelques
+      # erreurs isolées, mais assez tôt pour agir avant les clients.
+      - alert: ApiHighErrorRate
+        expr: |
+          sum(rate(api_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(api_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Plus de 5 % des requêtes de l'API échouent (5xx) depuis 5 minutes"
+          runbook_url: "https://github.com/mohamedazizsebihi/isoset-finale-project-/blob/main/docs/runbooks/api-base-indisponible.md"
