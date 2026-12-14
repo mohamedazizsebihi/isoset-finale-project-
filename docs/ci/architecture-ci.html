@@ -48,6 +48,12 @@
   th,td{padding:8px 12px;border:1px solid var(--line);text-align:left;vertical-align:top}
   th{background:var(--card);font-weight:600}
   table.why td:first-child{width:24%}
+  .jobwhy{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:0 10px 10px 0;margin:10px 0 14px;background:var(--card)}
+  .jw-row{display:grid;grid-template-columns:170px 1fr;border-top:1px solid var(--line)}
+  .jw-row:first-child{border-top:0}
+  .jw-k{padding:8px 12px;font-weight:600;font-size:.88rem;color:var(--accent)}
+  .jw-v{padding:8px 12px;font-size:.92rem}
+  @media (max-width:700px){ .jw-row{grid-template-columns:1fr} .jw-k{padding-bottom:0} }
   table.why td:nth-child(2){width:30%}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;
     background:var(--card);padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
@@ -86,7 +92,7 @@
   <a href="#repo-checks">repo-checks</a>
   <a href="#ci">ci : le graphe des jobs</a>
   <a href="#jobs">Détail des jobs</a>
-  <a href="#etapes">Chaque étape, et pourquoi</a>
+  <a href="#etapes">Chaque job et chaque étape, et pourquoi</a>
   <div class="grp">Sécurité</div>
   <a href="#protection">Protection de main</a>
   <a href="#chaine">Sécurité de la chaîne</a>
@@ -281,9 +287,9 @@ flowchart LR
 </section>
 
 <section id="etapes">
-  <h2>6. Chaque étape, et pourquoi</h2>
-  <p class="lead">Pour chaque étape des deux workflows : ce qu'elle fait, et la raison de sa présence. Les mêmes réponses figurent en commentaire dans
-    <code>ci.yml</code> et <code>repo-checks.yml</code>, au-dessus de chaque étape.</p>
+  <h2>6. Chaque job et chaque étape, et pourquoi</h2>
+  <p class="lead">Pour chaque job : à quoi il sert, pourquoi on l'a créé et ce qui arriverait sans lui. Puis, pour chacune de ses étapes : ce qu'elle fait et la raison de sa présence.
+    Les réponses sur les étapes figurent aussi en commentaire dans <code>ci.yml</code> et <code>repo-checks.yml</code>.</p>
 
   <h3>Réglages communs aux deux workflows</h3>
   <table class="why">
@@ -301,6 +307,12 @@ flowchart LR
   </table>
 
   <h3>repo-checks · job pre-commit</h3>
+  <div class="jobwhy">
+    <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Vérifier la propreté et la sécurité de base de <strong>chaque fichier</strong> du dépôt : aucune clé privée, aucun gros fichier, aucun marqueur de conflit oublié, un YAML valide, une mise en forme uniforme.</div></div>
+    <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">Les hooks pre-commit tournent en local, mais personne n'est obligé de les installer, et <code>git commit --no-verify</code> les saute. Ce job transforme une bonne habitude en <strong>règle obligatoire</strong> pour tout le monde, dès le premier ticket (LAB-001).</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Une clé privée, un fichier YAML cassé ou un marqueur <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> pourrait arriver sur <code>main</code>, simplement parce qu'un membre du binôme n'a pas installé les hooks.</div></div>
+    <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">À chaque Pull Request et après chaque fusion. Contrôle <strong>exigé</strong> par la protection de <code>main</code>.</div></div>
+  </div>
   <table class="why">
     <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
     <tbody>
@@ -312,6 +324,12 @@ flowchart LR
   </table>
 
   <h3>repo-checks · job gitleaks</h3>
+  <div class="jobwhy">
+    <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Chercher des <strong>secrets</strong> (clés AWS, jetons, mots de passe, clés privées) dans tout l'<strong>historique</strong> des commits, pas seulement dans les fichiers actuels.</div></div>
+    <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">Le dépôt est <strong>public</strong> : un secret poussé est lu par des robots en quelques minutes, et le supprimer ensuite ne suffit pas, il reste dans l'historique. C'est la règle absolue « aucun secret dans le dépôt » d'AGENTS.md, vérifiée par une machine plutôt que par la mémoire de chacun.</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Un secret ajouté puis effacé dans le commit suivant passerait inaperçu : les fichiers semblent propres, mais l'historique public le contient toujours. Il faudrait alors révoquer la clé en urgence.</div></div>
+    <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">À chaque Pull Request (ses commits) et sur <code>main</code> (tout l'historique). Contrôle <strong>exigé</strong>.</div></div>
+  </div>
   <table class="why">
     <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
     <tbody>
@@ -325,6 +343,12 @@ flowchart LR
   </table>
 
   <h3>ci · job detect</h3>
+  <div class="jobwhy">
+    <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Regarder quels langages ont <strong>vraiment du code</strong> dans le dépôt, et n'allumer que les jobs utiles.</div></div>
+    <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">Le projet se construit ticket par ticket : beaucoup de dossiers (<code>infra/terraform</code>, <code>ansible</code>) sont encore vides. Avec <code>detect</code>, le pipeline est complet dès CI-001, et chaque job s'active <strong>tout seul</strong> le jour où son code arrive.</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Deux mauvais choix : soit les jobs Terraform et Ansible échouent sur des dossiers vides et la CI reste rouge en permanence, soit il faut modifier le workflow à chaque nouveau ticket, avec le risque d'oublier.</div></div>
+    <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">Toujours, en premier : les autres jobs attendent sa réponse.</div></div>
+  </div>
   <table class="why">
     <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
     <tbody>
@@ -335,6 +359,12 @@ flowchart LR
   </table>
 
   <h3>ci · job python</h3>
+  <div class="jobwhy">
+    <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Prouver que l'<strong>API</strong> (inscription, connexion, catalogue, commandes, sondes) fonctionne et reste sûre : analyse du code, tests sur un vrai PostgreSQL, couverture d'au moins 70 %.</div></div>
+    <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">L'API porte les données des clients et l'argent de la boutique. Les critères d'acceptation d'APP-001, APP-002 et APP-003 exigent des tests et une couverture minimale ; ruff refuse aussi le SQL concaténé (injection SQL). Le job rend ces critères <strong>bloquants</strong>.</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Une régression grave pourrait être fusionnée sans que personne ait lancé les tests : lecture de la commande d'un autre client, survente du stock, jeton révoqué encore accepté.</div></div>
+    <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">Dès que <code>apps/api-python/pyproject.toml</code> existe (depuis APP-001).</div></div>
+  </div>
   <table class="why">
     <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
     <tbody>
@@ -350,6 +380,12 @@ flowchart LR
   </table>
 
   <h3>ci · job go</h3>
+  <div class="jobwhy">
+    <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Vérifier le <strong>collecteur</strong> d'événements de sécurité (<code>LoginFailed</code>, <code>OrderCreated</code>…) : analyse du code, tests avec détection des courses de données, linters de sécurité.</div></div>
+    <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">Le collecteur traite beaucoup de requêtes <strong>en même temps</strong> et reçoit des données venues de l'extérieur. Les erreurs typiques de ce genre de service (course de données, connexion jamais fermée, corps trop gros accepté) ne se voient pas à l'œil ; ce job les cherche à chaque changement (APP-004).</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Un bug de concurrence ou une fuite de connexions ne se révélerait qu'en production, sous charge, le jour du pic de trafic, sous la forme de pannes aléatoires.</div></div>
+    <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">Dès que <code>apps/collector-go/go.mod</code> existe (depuis APP-004).</div></div>
+  </div>
   <table class="why">
     <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
     <tbody>
@@ -361,6 +397,12 @@ flowchart LR
   </table>
 
   <h3>ci · job terraform <span class="tag cond">ignoré pour l'instant</span></h3>
+  <div class="jobwhy">
+    <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Vérifier l'<strong>infrastructure en code</strong> sans rien créer sur AWS : format, validité, erreurs détectables avant l'apply, et tests avec des providers simulés.</div></div>
+    <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">Une erreur Terraform découverte au <code>terraform apply</code> l'est sur le <strong>vrai compte</strong> AWS, qui est sur l'offre gratuite : chaque essai raté coûte du temps et des crédits. Le job trouve ces erreurs avant, et refuse tout test qui créerait de vraies ressources.</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Un module cassé ne se verrait qu'au moment où le formateur lance <code>terraform apply</code> ; un test oublié sans provider simulé créerait de vraies ressources payées par les crédits.</div></div>
+    <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">Ignoré tant qu'aucun fichier <code>.tf</code> n'existe ; il s'activera seul avec TF-001.</div></div>
+  </div>
   <table class="why">
     <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
     <tbody>
@@ -373,6 +415,12 @@ flowchart LR
   </table>
 
   <h3>ci · job ansible <span class="tag cond">ignoré pour l'instant</span></h3>
+  <div class="jobwhy">
+    <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Vérifier les <strong>rôles Ansible</strong> qui configurent les serveurs (durcissement, Nginx, fail2ban, auditd) : bonnes pratiques, puis application réelle dans des conteneurs jetables, deux fois.</div></div>
+    <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">Un rôle mal écrit appliqué sur le lab peut <strong>couper l'accès SSH</strong> ou casser Nginx. Molecule le teste d'abord dans un conteneur, et la seconde application prouve l'idempotence demandée par le projet : rejouer le rôle ne change plus rien.</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">On découvrirait l'erreur en lançant le playbook sur le lab : serveur inaccessible, configuration à moitié appliquée, et un retour arrière à faire à la main.</div></div>
+    <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">Ignoré tant qu'aucun fichier <code>.yml</code> n'existe dans <code>ansible/</code> ; il s'activera seul avec ANS-001.</div></div>
+  </div>
   <table class="why">
     <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
     <tbody>
@@ -383,6 +431,12 @@ flowchart LR
   </table>
 
   <h3>ci · job quality-gate</h3>
+  <div class="jobwhy">
+    <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Rendre un <strong>verdict unique</strong> pour tout le workflow <code>ci</code> : vert si chaque job a réussi ou n'avait rien à tester, rouge sinon.</div></div>
+    <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">La protection de <code>main</code> exige des contrôles par leur <strong>nom</strong>. Lister python, go, terraform et ansible obligerait à la modifier à chaque nouveau job, et GitHub compte un job ignoré comme réussi. Un seul nom stable, qui lit le résultat de tous les autres, règle les deux problèmes.</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Il faudrait changer la protection de <code>main</code> à chaque ticket. Pire : un job ignoré à cause d'un échec en amont serait compté comme réussi, et une Pull Request cassée pourrait être fusionnée.</div></div>
+    <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">Toujours, en dernier, même si un job a échoué (<code>if: always()</code>). Contrôle <strong>exigé</strong>.</div></div>
+  </div>
   <table class="why">
     <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
     <tbody>
@@ -486,7 +540,7 @@ flowchart LR
 </section>
 
 <footer>
-  Architecture de la CI de SecureShop · Version 1.1 · 14/12/2026 · Sources : <code>.github/workflows/ci.yml</code>, <code>.github/workflows/repo-checks.yml</code>,
+  Architecture de la CI de SecureShop · Version 1.2 · 14/12/2026 · Sources : <code>.github/workflows/ci.yml</code>, <code>.github/workflows/repo-checks.yml</code>,
   réglages de protection de <code>main</code> relevés sur GitHub, <code>docs/projet/ticket.md</code> (CI-001 à CI-004).
 </footer>
 </main>
