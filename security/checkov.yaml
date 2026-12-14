@@ -1,0 +1,12 @@
+# Checkov (CI-002): misconfigurations of the Dockerfiles, the GitHub workflows, and, when
+# their code arrives, the Terraform modules and the Kubernetes manifests.
+# Without a Prisma Cloud key, Checkov gives no severity: every failed check blocks.
+# A check that does not apply is skipped next to the code it concerns, with its reason
+# (comment "checkov:skip=<ID>:<reason>"), never globally here.
+framework:
+  - dockerfile
+  - github_actions
+  - terraform
+  - kubernetes
+compact: true
+quiet: true

@@ -17,7 +17,7 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | Terraform | 1.15.9 | Absent | Rien | ID-002 |
 | Azure CLI | Binaire Windows seulement | 2.87.0 | Installer, ou utiliser celui de Windows | ID-002 |
 | tflint | Absent | Absent | Installer | ID-002 |
-| Checkov | Absent | Absent | Installer | ID-002 |
+| Checkov | Non installé : lancé dans son conteneur `bridgecrew/checkov:3.4.15` (épinglé par digest) | Absent | Rien (comme Trivy) | CI-002 |
 | AWS CLI | 2.36.40 | 2.39.3 | Rien | ID-004 |
 | Ansible | core 2.17.14 | Absent | Vérifier que cette branche est encore maintenue | LAB-002 (contrôle du poste) |
 | kubectl | Absent | 1.34.1 | Installer ; rester à une version mineure près du cluster | LAB-002 (contrôle du poste) |
@@ -35,7 +35,7 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | GitHub CLI | Non relevé | 2.102.0 | Pull Requests |
 | uv | 0.13.15, installé le 13/12/2026 dans `~/.local/bin` (somme SHA-256 vérifiée) | Absent | Python 3.12 et dépendances verrouillées de l'API (APP-001) |
 | ruff, Bandit | Installés par uv dans l'environnement du projet (versions de `uv.lock`) | Absents | Qualité et sécurité du code Python |
-| Semgrep | Absent | Absent | Analyse statique : à installer (demande au formateur) ou laisser au CI (CI-002) |
+| Semgrep | Non installé : lancé dans son conteneur `semgrep/semgrep:1.189.0` (épinglé par digest) | Absent | Analyse statique du code et des workflows (CI-002) |
 | golangci-lint | 2.16.0, installé le 13/12/2026 dans `~/.local/bin` (somme SHA-256 vérifiée) | Absent | Lint Go (APP-004) |
 | govulncheck | v1.11.0, installé le 13/12/2026 par `go install` | Absent | Vulnérabilités connues des dépendances Go (APP-004) |
 | Hadolint | Non installé : lancé dans son conteneur `hadolint/hadolint:v2.16.1` (épinglé par digest) | Absent | Lint des Dockerfiles (APP-006) |
@@ -54,7 +54,7 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | Élément | Version | Où | Ticket |
 |---|---|---|---|
 | pre-commit | 4.6.2 (dernière version compatible avec Python 3.10 d'Ubuntu 22.04 ; la 4.7.0 exige un Python plus récent) | Poste, workflow `repo-checks` | LAB-001 |
-| Hook gitleaks | v8.30.1 | `.pre-commit-config.yaml`, image `ghcr.io/gitleaks/gitleaks` du workflow | LAB-001 |
+| Hook gitleaks | v8.30.1 | `.pre-commit-config.yaml`, image `ghcr.io/gitleaks/gitleaks` du workflow (épinglée par digest depuis CI-002) | LAB-001 |
 | pre-commit-hooks | v6.0.0 | `.pre-commit-config.yaml` | LAB-001 |
 | `actions/checkout` | v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`) | `repo-checks.yml` | LAB-001 |
 | `actions/setup-python` | v7.1.0 (`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`) | `repo-checks.yml` | LAB-001 |
@@ -89,3 +89,9 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | Image d'exécution du collecteur | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87…` | `apps/collector-go/Dockerfile` | APP-006 |
 | Hadolint (conteneur) | `hadolint/hadolint:v2.16.1@sha256:e34c5043…` | `ci.yml` et commandes locales | APP-006 |
 | Trivy (conteneur) | `aquasec/trivy:0.77.0@sha256:6c905f47…` | `ci.yml` et commandes locales | APP-006 |
+| gitleaks (conteneur) | `ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0…` | `repo-checks.yml`, job `gates` de `ci.yml` | CI-002 |
+| Semgrep (conteneur) | `semgrep/semgrep:1.189.0@sha256:2408c330…` ; règles du registre `p/python`, `p/golang`, `p/dockerfile`, `p/github-actions` (non versionnées, décision D8) | `ci.yml` | CI-002 |
+| Checkov (conteneur) | `bridgecrew/checkov:3.4.15@sha256:acd111fb…` | `ci.yml`, `tests/security/gates.sh` | CI-002 |
+| Bandit du job `sast` | 1.9.4 (même version que `uv.lock`), installé par `pip` | `ci.yml` | CI-002 |
+| `actions/upload-artifact` | v7.0.2 (`cf430e030ddbb5b0abf93d22962f4752f3646cd9`) | `ci.yml`, `repo-checks.yml` | CI-002 |
+| Image vulnérable du canari (analysée, jamais lancée) | `debian:10.0-slim@sha256:6571c463…` (17 CVE critiques au 14/12/2026) | `tests/security/gates.sh` | CI-002 |

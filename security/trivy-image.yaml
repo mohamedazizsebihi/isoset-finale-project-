@@ -1,0 +1,9 @@
+# Blocking policy of Trivy on images (APP-006, CI-002): one critical CVE fails the build.
+# Single source of truth: the images job and the canary of tests/security/gates.sh both
+# read this file, so the canary proves the policy that is really applied.
+severity:
+  - CRITICAL
+exit-code: 1
+scan:
+  scanners:
+    - vuln

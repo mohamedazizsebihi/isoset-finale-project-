@@ -21,5 +21,7 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 COPY --from=build /out/collector /collector
 # 65532 is the "nonroot" user of distroless; numeric, so Kubernetes can check runAsNonRoot.
 USER 65532:65532
+# Kubernetes ignores HEALTHCHECK: liveness and readiness probes (K8S-001) do this job.
+# checkov:skip=CKV_DOCKER_2:Kubernetes probes replace HEALTHCHECK, which Kubernetes ignores
 EXPOSE 8081
 ENTRYPOINT ["/collector"]

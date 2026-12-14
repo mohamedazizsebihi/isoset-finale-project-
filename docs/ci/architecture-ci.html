@@ -127,7 +127,7 @@
     <code>pre-commit</code>, <code>gitleaks</code> et <code>quality-gate</code>. Après la fusion, les deux workflows tournent de nouveau sur <code>main</code>.</p>
   <div class="cols">
     <div class="card"><h4>repo-checks</h4><div class="kpi">2 jobs</div><p>Hooks pre-commit et scan des secrets dans l'historique. Tourne toujours, quel que soit le code présent.</p></div>
-    <div class="card"><h4>ci</h4><div class="kpi">7 jobs</div><p>detect, cinq jobs par technologie (lancés seulement si leur code existe), puis la synthèse quality-gate.</p></div>
+    <div class="card"><h4>ci</h4><div class="kpi">9 jobs</div><p>detect, cinq jobs par technologie (lancés seulement si leur code existe), deux jobs de sécurité qui tournent toujours (sast, gates), puis la synthèse quality-gate.</p></div>
     <div class="card"><h4>Contrôles requis</h4><div class="kpi">3</div><p><code>pre-commit</code>, <code>gitleaks</code>, <code>quality-gate</code>, sur une branche à jour avec <code>main</code>.</p></div>
     <div class="card"><h4>Accès au cloud</h4><div class="kpi">Aucun</div><p>Jeton GitHub en lecture seule, aucun identifiant AWS, aucune ressource créée.</p></div>
   </div>
@@ -146,8 +146,12 @@ flowchart LR
     det --> tf["terraform"]
     det --> an["ansible"]
     det --> im["images"]
+    det --> sa["sast"]
+    det --> ga["gates"]
     py --> qg["quality-gate"]
     im --> qg
+    sa --> qg
+    ga --> qg
     go --> qg
     tf --> qg
     an --> qg
@@ -205,7 +209,7 @@ flowchart TB
     b1["checkout<br/>tout l'historique"] --> b2{"Pull Request ?"}
     b2 -->|oui| b3["commits base..tête<br/>de la PR"]
     b2 -->|non, main| b4["tout l'historique"]
-    b3 --> b5["gitleaks v8.30.1 en conteneur<br/>--redact"]
+    b3 --> b5["gitleaks v8.30.1 en conteneur<br/>--redact, rapport SARIF"]
     b4 --> b5
   end
   </pre></div>
@@ -236,7 +240,11 @@ flowchart TB
   det -->|"*.tf dans infra/terraform"| tf["terraform<br/>fmt, validate, tflint, test"]
   det -->|"*.yml dans ansible"| an["ansible<br/>ansible-lint, Molecule"]
   det -->|"Dockerfile dans apps"| im["images<br/>Hadolint, build, Trivy, test de fumée"]
+  det -->|"toujours"| sa["sast<br/>Bandit, Semgrep, Checkov, Trivy config"]
+  det -->|"toujours"| ga["gates<br/>canaris des scans bloquants"]
   im --> qg
+  sa --> qg
+  ga --> qg
   py --> qg{"quality-gate<br/>if: always()"}
   go --> qg
   tf --> qg
@@ -245,7 +253,7 @@ flowchart TB
   qg -->|"success ou skipped partout"| ok(["vert : fusion possible"])
   qg -->|"failure ou cancelled"| ko(["rouge : fusion bloquée"])
   </pre></div>
-  <p class="caption">Figure 4 — Graphe du workflow ci. Aujourd'hui, python et go tournent ; terraform et ansible sont ignorés (skipped) faute de code.</p>
+  <p class="caption">Figure 4 — Graphe du workflow ci. Aujourd'hui, python, go, images, sast et gates tournent ; terraform et ansible sont ignorés (skipped) faute de code.</p>
   <div class="note"><strong>Pourquoi quality-gate et <code>always()</code> :</strong> la protection de <code>main</code> ne liste qu'un nom stable, donc ajouter ou renommer un job ne demande pas de la modifier.
     Sans <code>always()</code>, quality-gate serait ignoré dès qu'un job échoue ; or GitHub compte un contrôle obligatoire ignoré comme réussi, et la fusion passerait.
     Un job <code>skipped</code> est accepté (son code n'existe pas encore) ; un job <code>cancelled</code> est refusé (il n'a rien prouvé).</div>
@@ -272,6 +280,15 @@ flowchart TB
       <tr><td><code>ansible</code></td><td><span class="tag cond">ignoré pour l'instant</span></td>
         <td><code>ansible-lint</code> · <code>molecule test --all</code> (driver Docker)</td><td>—</td>
         <td>Molecule applique chaque rôle deux fois dans un conteneur jetable pour prouver l'idempotence, sans toucher aux serveurs du lab.</td></tr>
+      <tr><td><code>images</code></td><td><span class="tag">actif</span></td>
+        <td>Hadolint · <code>docker build</code> · rapports Trivy · Trivy bloquant (CVE critiques) · test de fumée · artefact <code>rapports-images</code></td><td>—</td>
+        <td>Ce qui part en production est l'image ; elle se vérifie construite et lancée, pas seulement en lisant le Dockerfile.</td></tr>
+      <tr><td><code>sast</code></td><td><span class="tag">toujours</span></td>
+        <td>Bandit · Semgrep · Checkov · Trivy config · artefact <code>rapports-sast</code></td><td>—</td>
+        <td>Chaque outil publie son rapport complet, puis bloque sur son niveau le plus grave (CI-002).</td></tr>
+      <tr><td><code>gates</code></td><td><span class="tag">toujours</span></td>
+        <td><code>tests/security/gates.sh</code> : faux secret, image Debian 10, Dockerfile en root</td><td>—</td>
+        <td>Prouve à chaque run que les scans bloquants bloquent encore (canaris).</td></tr>
       <tr><td><code>quality-gate</code></td><td><span class="tag req">requis</span></td>
         <td>Lit <code>needs.*.result</code> : refuse <code>failure</code> et <code>cancelled</code>.</td><td>2 à 5 s</td>
         <td>Un seul nom stable pour la protection de <code>main</code> (voir la section 4).</td></tr>
@@ -345,6 +362,8 @@ flowchart LR
       <tr><td>gitleaks v8.30.1 en conteneur, <code>-u</code></td><td>Lance gitleaks avec l'utilisateur du runner, pas root.</td><td>git refuse un dépôt qui appartient à un autre utilisateur, et gitleaks n'a pas besoin de root.</td></tr>
       <tr><td><code>--redact</code></td><td>Masque le secret trouvé dans le journal.</td><td>Le journal de la CI est public : afficher le secret le publierait une seconde fois.</td></tr>
       <tr><td><code>--config .gitleaks.toml</code></td><td>Applique le fichier de règles du dépôt.</td><td>Les mêmes règles et les mêmes exceptions qu'en local, donc le même résultat.</td></tr>
+      <tr><td>Image épinglée par digest</td><td>Désigne l'image de gitleaks par son empreinte, pas seulement par son étiquette.</td><td>Une étiquette peut être déplacée vers une autre image ; le scanner de secrets est le dernier outil qu'on voudrait voir remplacé (CI-002).</td></tr>
+      <tr><td>Publier le rapport (<code>if: always()</code>)</td><td>Dépose <code>gitleaks.sarif</code> en artefact <code>rapport-gitleaks</code>, gardé 30 jours.</td><td>Critère de CI-002. Le rapport dit quel fichier et quel commit sont en cause ; <code>--redact</code> y masque aussi la valeur du secret.</td></tr>
     </tbody>
   </table>
 
@@ -416,8 +435,45 @@ flowchart LR
       <tr><td>Outils en conteneurs épinglés par digest</td><td>Hadolint v2.16.1 et Trivy 0.77.0 tournent dans leurs images officielles.</td><td>Même version qu'en local, rien à installer sur le runner ; un digest ne peut pas être redirigé vers une autre image.</td></tr>
       <tr><td>Hadolint</td><td>Analyse les deux Dockerfiles.</td><td>Il refuse les erreurs classiques : image non épinglée, <code>ADD</code> au lieu de <code>COPY</code>, cache d'<code>apt</code> laissé dans l'image.</td></tr>
       <tr><td><code>docker build</code></td><td>Construit les deux images, sans les publier.</td><td>Prouve que les images se construisent depuis le code relu. La publication sur GHCR, avec <code>packages: write</code>, viendra avec CI-003 dans un job séparé.</td></tr>
-      <tr><td>Trivy <code>--severity CRITICAL --exit-code 1</code></td><td>Cherche les CVE connues dans les paquets de l'image.</td><td>Une seule CVE critique fait échouer le job. Les rapports en artefacts viendront avec CI-002.</td></tr>
+      <tr><td>Rapports Trivy (toutes sévérités)</td><td>Écrit un rapport JSON par image, avec un cache de la base de CVE partagé.</td><td>Seules les CVE critiques bloquent, mais les hautes doivent rester visibles pour être suivies (décision D5 d'APP-006). La base n'est téléchargée qu'une fois.</td></tr>
+      <tr><td>Trivy <code>--config security/trivy-image.yaml</code></td><td>Cherche les CVE connues dans les paquets de l'image.</td><td>Une seule CVE critique fait échouer le job. Le seuil est écrit une seule fois dans ce fichier, que le canari du job <code>gates</code> lit aussi.</td></tr>
       <tr><td>Test de fumée</td><td>Lance les images en lecture seule, sans capacités, et lit l'UID réel des processus.</td><td>Un <code>USER</code> dans le Dockerfile ne prouve rien tant que le conteneur n'a pas tourné ; le test lance aussi les migrations depuis l'image.</td></tr>
+      <tr><td>Publier les rapports (<code>if: always()</code>)</td><td>Dépose les rapports Trivy en artefact <code>rapports-images</code>, gardé 30 jours.</td><td>Critère de CI-002. Le rapport sert surtout quand le job échoue : il dit quelle CVE a bloqué.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>ci · job sast</h3>
+  <div class="jobwhy">
+    <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Lire le <strong>code</strong> et la <strong>configuration</strong> sans rien exécuter, pour y trouver des motifs dangereux (SAST) et des réglages risqués (misconfiguration).</div></div>
+    <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">Les tests prouvent que le code fait ce qu'on attend ; ils ne cherchent pas une désérialisation dangereuse, un workflow injectable ou un conteneur en root. CI-002 demande ces scans, avec un seuil qui <strong>bloque</strong> et des rapports publiés.</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Une faille de forme connue (SSRF, <code>pickle</code>, workflow avec <code>${{ }}</code> dans <code>run:</code>) pourrait être fusionnée parce que tous les tests sont verts.</div></div>
+    <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">À chaque Pull Request et sur <code>main</code> ; Bandit seulement si l'API existe.</div></div>
+  </div>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td>Bandit 1.9.4</td><td>Écrit un rapport complet, puis bloque sur la sévérité <code>high</code>.</td><td>Bandit connaît des motifs propres à Python que ruff n'a pas ; <code>high</code> est son niveau le plus grave.</td></tr>
+      <tr><td>Semgrep 1.189.0 en conteneur</td><td>Règles <code>p/python</code>, <code>p/golang</code>, <code>p/dockerfile</code>, <code>p/github-actions</code>, sans télémétrie ; rapports JSON et SARIF.</td><td>Semgrep sort avec 0 même quand il trouve : le job compte les résultats <code>ERROR</code> du rapport avec <code>jq</code> et échoue s'il y en a. Les tests sont exclus : ils contiennent volontairement des valeurs factices.</td></tr>
+      <tr><td>Checkov 3.4.15, deux passages</td><td>Un passage écrit le rapport SARIF ; un second, sur la console seule, bloque.</td><td>Checkov 3.4.15 plante quand il écrit les deux à la fois… et sort avec 0 : le job serait vert sans rien vérifier. Toute exception s'écrit dans le fichier concerné, avec sa raison.</td></tr>
+      <tr><td>Trivy config</td><td>Rapport SARIF, puis blocage sur <code>HIGH</code> et <code>CRITICAL</code>.</td><td>Un second jeu de règles sur les mêmes fichiers. Une mauvaise configuration se corrige toujours, donc le seuil peut être plus strict que pour les CVE.</td></tr>
+      <tr><td>Publier les rapports (<code>if: always()</code>)</td><td>Artefact <code>rapports-sast</code>, gardé 30 jours.</td><td>Critère de CI-002 ; le rapport dit quelle règle a bloqué.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>ci · job gates</h3>
+  <div class="jobwhy">
+    <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Prouver, à chaque run, que les scans bloquants <strong>bloquent encore</strong>, en leur présentant des cas qu'ils doivent refuser : ce sont des <strong>canaris</strong>.</div></div>
+    <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">Un scan qui reste vert pendant des mois ne dit pas si le code est sain ou si le scan est cassé (règle désactivée, seuil relâché, outil qui plante en sortant avec 0). Les critères de CI-002 (« un secret factice fait échouer le pipeline », « une image avec CVE critique est refusée ») sont ainsi prouvés sans jamais commiter de secret.</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Le jour où un scanner cesserait de bloquer, rien ne le signalerait : la CI resterait verte, et la protection n'existerait plus que sur le papier.</div></div>
+    <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">À chaque Pull Request et sur <code>main</code>.</div></div>
+  </div>
+  <table class="why">
+    <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Pourquoi ?</th></tr></thead>
+    <tbody>
+      <tr><td>Faux secret généré à la volée</td><td>32 caractères aléatoires dans un fichier temporaire : gitleaks doit sortir avec 1 ; un fichier propre doit passer.</td><td>Le secret n'appartient à personne et n'est jamais commité. Le fichier propre prouve que gitleaks fait la différence, au lieu de tout refuser.</td></tr>
+      <tr><td>Image <code>debian:10.0-slim</code> épinglée</td><td>Trivy, avec <code>security/trivy-image.yaml</code>, doit sortir avec 1.</td><td>17 CVE critiques mesurées, qui ne disparaîtront pas. L'image est seulement analysée, jamais lancée.</td></tr>
+      <tr><td>Dockerfile sans <code>USER</code></td><td>Checkov, avec <code>security/checkov.yaml</code>, doit sortir avec 1.</td><td>Détecte un Checkov qui planterait en sortant avec 0.</td></tr>
+      <tr><td>Seul le code 1 compte</td><td>Tout autre code non nul fait échouer le canari.</td><td>Une image introuvable ou un réseau coupé ne doit jamais passer pour un blocage réussi (<em>fail closed</em>).</td></tr>
     </tbody>
   </table>
 
@@ -504,6 +560,8 @@ flowchart LR
       <tr><td>Image du runner modifiée sans prévenir</td><td><code>ubuntu-24.04</code>, jamais <code>ubuntu-latest</code></td><td>Tous les jobs</td></tr>
       <tr><td>Secret republié dans le journal public de la CI</td><td><code>gitleaks --redact</code></td><td>gitleaks</td></tr>
       <tr><td>Un test crée des ressources AWS ou consomme les crédits</td><td>Aucun identifiant AWS ; <code>init -backend=false</code> ; <code>mock_provider</code> exigé</td><td>terraform</td></tr>
+      <tr><td>Un scanner cassé ou mal réglé laisse tout passer sans le dire</td><td>Canaris à chaque run : faux secret, image vulnérable, Dockerfile en root ; seul le code de sortie 1 compte comme blocage</td><td>gates</td></tr>
+      <tr><td>Un outil de scan remplacé par une autre image</td><td>Scanners lancés dans leurs conteneurs épinglés par digest</td><td>gitleaks, images, sast, gates</td></tr>
       <tr><td>Un job bloqué tourne des heures</td><td><code>timeout-minutes</code> sur chaque job ; <code>concurrency</code> annule les runs dépassés</td><td>Tous les jobs</td></tr>
     </tbody>
   </table>
@@ -517,7 +575,7 @@ flowchart LR
     <tbody>
       <tr><td>Runner</td><td><code>ubuntu-24.04</code></td><td>actions/checkout</td><td>v7.0.1 (SHA)</td></tr>
       <tr><td>pre-commit</td><td>4.6.2</td><td>actions/setup-python</td><td>v7.1.0 (SHA)</td></tr>
-      <tr><td>gitleaks (image)</td><td>v8.30.1</td><td>astral-sh/setup-uv</td><td>v10.4.2 (SHA)</td></tr>
+      <tr><td>gitleaks (image)</td><td>v8.30.1 (digest)</td><td>astral-sh/setup-uv</td><td>v10.4.2 (SHA)</td></tr>
       <tr><td>Python</td><td>3.12</td><td>uv</td><td>0.13.15</td></tr>
       <tr><td>PostgreSQL (service)</td><td><code>18.7-alpine3.25</code></td><td>actions/setup-go</td><td>v7.1.0 (SHA)</td></tr>
       <tr><td>Go</td><td>1.27.5</td><td>golangci-lint</td><td>v2.16.0, action v9.3.0 (SHA)</td></tr>
@@ -525,6 +583,9 @@ flowchart LR
       <tr><td>hashicorp/setup-terraform</td><td>v4.0.1 (SHA)</td><td>setup-tflint</td><td>v6.3.2 (SHA)</td></tr>
       <tr><td>ansible-core / ansible-lint</td><td>2.22.1 / 26.11.1</td><td>Molecule / plugins</td><td>26.12.0 / 26.11.0</td></tr>
       <tr><td>Hooks pre-commit-hooks</td><td>v6.0.0</td><td>Hook gitleaks</td><td>v8.30.1</td></tr>
+      <tr><td>Hadolint (image)</td><td>v2.16.1 (digest)</td><td>Trivy (image)</td><td>0.77.0 (digest)</td></tr>
+      <tr><td>Semgrep (image)</td><td>1.189.0 (digest)</td><td>Checkov (image)</td><td>3.4.15 (digest)</td></tr>
+      <tr><td>Bandit</td><td>1.9.4</td><td>actions/upload-artifact</td><td>v7.0.2 (SHA)</td></tr>
     </tbody>
   </table>
 </section>
@@ -540,6 +601,7 @@ flowchart LR
       <tr><td>API Python</td><td><code>uv run pytest --cov --cov-fail-under=70</code></td><td>job <code>python</code></td><td>PostgreSQL démarré par testcontainers en local, service du runner en CI</td></tr>
       <tr><td>Collecteur Go</td><td><code>go test -race ./...</code>, <code>golangci-lint run</code></td><td>job <code>go</code></td><td>Aucune</td></tr>
       <tr><td>Terraform</td><td><code>terraform validate</code>, <code>terraform test</code></td><td>job <code>terraform</code></td><td>Aucune : providers simulés des deux côtés</td></tr>
+      <tr><td>Canaris des scans</td><td><code>bash tests/security/gates.sh</code></td><td>job <code>gates</code></td><td>gitleaks local en binaire ; son conteneur en CI</td></tr>
     </tbody>
   </table>
 </section>
@@ -549,7 +611,7 @@ flowchart LR
   <p class="lead">CI-001 pose le socle. Les tickets suivants ajoutent des jobs au workflow <code>ci</code> ; quality-gate les couvre sans changer la protection de <code>main</code>.</p>
   <div class="diagram"><pre class="mermaid">
 flowchart LR
-  c1["CI-001 · fait<br/>qualité et tests"] --> c2["CI-002<br/>scans bloquants<br/>Bandit, Semgrep, Checkov,<br/>Hadolint, Trivy"]
+  c1["CI-001 · fait<br/>qualité et tests"] --> c2["CI-002 · fait<br/>scans bloquants<br/>Bandit, Semgrep, Checkov,<br/>Hadolint, Trivy"]
   c2 --> c3["CI-003<br/>build, publication GHCR par digest,<br/>déploiement dans k3d du runner"]
   c3 --> c4["CI-004<br/>promotion vers dev<br/>OIDC et approbation manuelle"]
   </pre></div>
@@ -558,7 +620,7 @@ flowchart LR
     <thead><tr><th>Ticket</th><th>Ajout</th><th>Ce qui change dans la sécurité</th></tr></thead>
     <tbody>
       <tr><td>APP-006 <span class="tag req">fait</span></td><td>Job <code>images</code> : Hadolint, build, Trivy bloquant sur les CVE critiques, test de fumée non root</td><td>Une image vulnérable ou lancée en root ne passe plus la CI.</td></tr>
-      <tr><td>CI-002 <span class="tag next">à faire</span></td><td>Scans de sécurité bloquants sur sévérité critique, rapports publiés comme artefacts</td><td>Une CVE critique ou un secret factice fait échouer le pipeline.</td></tr>
+      <tr><td>CI-002 <span class="tag req">fait</span></td><td>Jobs <code>sast</code> (Bandit, Semgrep, Checkov, Trivy config) et <code>gates</code> (canaris) ; rapports publiés comme artefacts</td><td>Une CVE critique ou un secret factice fait échouer le pipeline, et les canaris le prouvent à chaque run.</td></tr>
       <tr><td>CI-003 <span class="tag next">à faire</span></td><td>Images taguées par SHA, publiées sur GHCR, déployées dans un cluster k3d éphémère du runner</td><td>Seul le job de publication reçoit <code>packages: write</code> ; les tests dynamiques ne visent que le cluster du runner.</td></tr>
       <tr><td>CI-004 <span class="tag next">à faire</span></td><td>Promotion du même digest vers <code>dev</code></td><td>Seul workflow à toucher AWS : rôle OIDC limité au dépôt et à l'environnement <code>dev</code>, approbation du formateur, aucune clé stockée.</td></tr>
     </tbody>
@@ -566,7 +628,7 @@ flowchart LR
 </section>
 
 <footer>
-  Architecture de la CI de SecureShop · Version 1.4 · 14/12/2026 · Sources : <code>.github/workflows/ci.yml</code>, <code>.github/workflows/repo-checks.yml</code>,
+  Architecture de la CI de SecureShop · Version 1.5 · 14/12/2026 · Sources : <code>.github/workflows/ci.yml</code>, <code>.github/workflows/repo-checks.yml</code>,
   réglages de protection de <code>main</code> relevés sur GitHub, <code>docs/projet/ticket.md</code> (CI-001 à CI-004).
 </footer>
 </main>
