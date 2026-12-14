@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureShop — Plan de CI-002 : scans de sécurité bloquants</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#1c2330; --muted:#5b6678; --card:#f5f7fa; --line:#dde3ea;
+    --accent:#2563eb; --accent-soft:#e8effd; --ok:#15803d; --ok-soft:#e7f6ec;
+    --warn:#b45309; --warn-soft:#fdf3e4; --bad:#b91c1c; --bad-soft:#fdecec;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f141b; --fg:#e6ebf2; --muted:#9aa6b8; --card:#171e28; --line:#2a3441;
+      --accent:#60a5fa; --accent-soft:#16233a; --ok:#4ade80; --ok-soft:#12261a;
+      --warn:#fbbf24; --warn-soft:#2a2112; --bad:#f87171; --bad-soft:#2c1616;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  .layout{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
+  nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;
+    padding:24px 18px;border-right:1px solid var(--line);background:var(--card)}
+  nav h1{font-size:1.05rem;margin:0 0 4px}
+  nav p{margin:0 0 18px;color:var(--muted);font-size:.85rem}
+  nav a{display:block;padding:5px 10px;margin:1px 0;border-radius:6px;
+    color:var(--fg);text-decoration:none;font-size:.9rem}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  nav .grp{margin:16px 0 4px;padding-left:10px;font-size:.72rem;text-transform:uppercase;
+    letter-spacing:.06em;color:var(--muted)}
+  main{padding:40px clamp(18px,4vw,56px);max-width:1120px}
+  header.hero{margin-bottom:32px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+  header.hero h1{font-size:2rem;margin:0 0 8px}
+  header.hero p{margin:0 0 8px;color:var(--muted);max-width:75ch}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .badge{font-size:.78rem;padding:3px 10px;border-radius:999px;
+    background:var(--accent-soft);color:var(--accent);border:1px solid var(--line)}
+  section{margin:48px 0;scroll-margin-top:16px}
+  h2{font-size:1.5rem;margin:0 0 6px;padding-top:6px}
+  h3{font-size:1.12rem;margin:28px 0 8px}
+  p{max-width:80ch}
+  p.lead{color:var(--muted);margin:0 0 16px}
+  .diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px;margin:14px 0 6px;overflow:auto;text-align:center}
+  .diagram pre.mermaid{margin:0;background:transparent;text-align:center;font-family:inherit;white-space:pre}
+  .caption{font-size:.85rem;color:var(--muted);margin:0 0 18px;text-align:center;max-width:none}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.92rem}
+  th,td{padding:8px 12px;border:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:var(--card);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;
+    background:var(--card);padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
+  pre.code{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    overflow:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:12px 0}
+  pre.code code{background:none;border:0;padding:0;font-size:inherit}
+  .box{border-left:4px solid var(--accent);background:var(--accent-soft);
+    padding:10px 16px;border-radius:0 8px 8px 0;margin:16px 0;max-width:none}
+  .box > strong:first-child{display:block;margin-bottom:2px}
+  .box.retenir{border-color:var(--ok);background:var(--ok-soft)}
+  .box.piege{border-color:var(--bad);background:var(--bad-soft)}
+  .box.decision{border-color:var(--warn);background:var(--warn-soft)}
+  .box ul{margin:4px 0 0;padding-left:20px}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:14px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h4{margin:0 0 6px;font-size:1rem}
+  .card p,.card ul{margin:0;color:var(--muted);font-size:.92rem}
+  .card ul{padding-left:18px}
+  .tag{display:inline-block;font-size:.76rem;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+  .tag.ok{background:var(--ok);color:var(--bg);border-color:var(--ok)}
+  .tag.wait{background:var(--warn-soft);color:var(--warn)}
+  ol.steps{padding-left:22px}
+  ol.steps li{margin:6px 0}
+  #mermaid-error{display:none;margin:0 0 24px}
+  footer{margin:60px 0 20px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:16px}
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+  }
+  @media print{ nav{display:none} .layout{display:block} .diagram{break-inside:avoid} }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav aria-label="Sommaire">
+  <h1>Plan de CI-002</h1>
+  <p>Scans de sécurité bloquants</p>
+  <div class="grp">Le ticket</div>
+  <a href="#ticket">Ce que demande le ticket</a>
+  <a href="#decisions">Décisions</a>
+  <div class="grp">Le cours</div>
+  <a href="#cours-pourquoi">1. Pourquoi scanner dans le pipeline</a>
+  <a href="#cours-familles">2. Quatre familles de scans</a>
+  <a href="#cours-seuils">3. Bloquer ou signaler : le seuil</a>
+  <a href="#cours-sortie">4. Le code de sortie</a>
+  <a href="#cours-canaris">5. Les canaris</a>
+  <a href="#cours-rapports">6. Rapports et artefacts</a>
+  <a href="#cours-piege">7. La Pull Request piégée</a>
+  <div class="grp">Le plan</div>
+  <a href="#conception">Conception</a>
+  <a href="#mesures">Résultats mesurés</a>
+  <a href="#fichiers">Fichiers touchés</a>
+  <a href="#criteres">Critères et preuves</a>
+  <a href="#etapes">Étapes de réalisation</a>
+  <a href="#hors">Hors périmètre</a>
+  <a href="#glossaire">Glossaire</a>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>CI-002 — Scans de sécurité bloquants</h1>
+  <p>Ce document est à la fois le <strong>plan</strong> du ticket et un <strong>support de cours</strong>. Chaque choix est précédé de la notion qui le justifie.</p>
+  <p>Statut : <span class="tag ok">plan appliqué le 14/12/2026</span> · Priorité P0 · 5 points · Dépendance CI-001 <span class="tag ok">terminé</span> · Branche <code>feat/CI-002-scans-securite</code></p>
+  <div class="badges">
+    <span class="badge">gitleaks 8.30.1</span><span class="badge">Bandit 1.9.4</span><span class="badge">Semgrep 1.189.0</span>
+    <span class="badge">Checkov 3.4.15</span><span class="badge">Hadolint v2.16.1</span><span class="badge">Trivy 0.77.0</span>
+    <span class="badge">canaris</span><span class="badge">artefacts</span>
+  </div>
+</header>
+
+<div id="mermaid-error" class="box piege" role="alert">
+  Les diagrammes n'ont pas pu être rendus (bibliothèque Mermaid inaccessible, probablement faute de connexion Internet).
+  Leur texte source reste lisible dans la page.
+</div>
+
+<section id="ticket">
+  <h2>Ce que demande le ticket</h2>
+  <p class="lead">Extrait de <code>docs/projet/ticket.md</code> et de <code>docs/taches-par-lab.md</code>, reformulé.</p>
+  <p>Intégrer au pipeline <strong>gitleaks, Bandit, Semgrep, Checkov, Hadolint et Trivy</strong> (images et configuration),
+    avec un <strong>seuil de blocage</strong> sur la sévérité critique. Le suivi par lab ajoute : la preuve se fait par une
+    <strong>Pull Request piégée</strong>.</p>
+  <table>
+    <thead><tr><th>Critère d'acceptation</th><th>En une phrase</th></tr></thead>
+    <tbody>
+      <tr><td>Un secret factice fait échouer le pipeline.</td><td>gitleaks repère une clé dans le code et la fusion devient impossible.</td></tr>
+      <tr><td>Une image avec CVE critique est refusée.</td><td>Trivy repère une vulnérabilité critique dans une image et le job échoue.</td></tr>
+      <tr><td>Les rapports sont publiés comme artefacts.</td><td>Chaque scan laisse un fichier téléchargeable depuis la page du run, même quand il échoue.</td></tr>
+    </tbody>
+  </table>
+  <p>Ce qui existait déjà avant ce ticket : gitleaks en pre-commit et dans <code>repo-checks</code> (LAB-001, CI-001), Bandit dans le job
+    <code>python</code> (APP-001), Hadolint et Trivy dans le job <code>images</code> (APP-006). CI-002 ajoute Semgrep, Checkov et Trivy
+    config, publie tous les rapports, et surtout <strong>prouve</strong> que les blocages fonctionnent.</p>
+</section>
+
+<section id="decisions">
+  <h2>Décisions</h2>
+  <p class="lead">Proposées dans ce plan et appliquées dans la même Pull Request, à ta demande (« propose le plan de CI-002 dans un html et fait le »).
+    Chacune peut être revue avant la fusion.</p>
+  <table>
+    <thead><tr><th>#</th><th>Décision</th><th>Alternative écartée</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td>Chaque outil bloque sur <strong>son</strong> niveau le plus grave ; son rapport complet est toujours publié.</td><td>Un seul seuil « critique » pour tous ; tout bloquer.</td><td>Les outils n'ont pas la même échelle : Bandit dit <em>high</em>, Semgrep <em>ERROR</em>, Checkov n'a pas de sévérité sans clé Prisma. Voir la <a href="#cours-seuils">leçon 3</a>.</td></tr>
+      <tr><td>D2</td><td>Trivy image bloque sur <strong>CRITICAL</strong> ; Trivy config bloque dès <strong>HIGH</strong>.</td><td>Le même seuil pour les deux.</td><td>Une CVE haute peut n'avoir aucun correctif (décision D5 d'APP-006) ; une mauvaise configuration se corrige toujours dans nos fichiers.</td></tr>
+      <tr><td>D3</td><td>Checkov : tout contrôle en échec bloque ; une exception s'écrit <strong>dans le fichier</strong>, avec sa raison (<code># checkov:skip=CKV_DOCKER_2:…</code>).</td><td>Une liste d'exceptions globale dans <code>security/checkov.yaml</code>.</td><td>L'exception reste à côté du code qu'elle concerne : on la voit en relisant, et elle disparaît avec lui. Seule exception : <code>HEALTHCHECK</code>, que Kubernetes ignore (les sondes de K8S-001 font ce travail).</td></tr>
+      <tr><td>D4</td><td>Les scanners tournent dans leurs <strong>conteneurs officiels épinglés par digest</strong> ; Bandit est installé par <code>pip</code> à la version de <code>uv.lock</code>.</td><td>Installer chaque binaire sur le runner.</td><td>Même version en local et en CI, rien à installer (comme Hadolint et Trivy pour APP-006). Bandit n'a pas d'image officielle.</td></tr>
+      <tr><td>D5</td><td>Les critères se prouvent à <strong>chaque run</strong> par des <strong>canaris</strong> (<code>tests/security/gates.sh</code>), et une fois par une Pull Request piégée.</td><td>Commiter un faux secret et une image vulnérable dans des tests.</td><td>Un secret commité, même factice, reste dans l'historique public et fait sonner gitleaks pour toujours. Le canari génère le sien à la volée et l'efface. Voir la <a href="#cours-canaris">leçon 5</a>.</td></tr>
+      <tr><td>D6</td><td>Seul le code de sortie <strong>1</strong> compte comme « bloqué » ; tout autre code non nul signifie « l'outil n'a pas tourné » et fait échouer le canari.</td><td>Tout code non nul compte comme un blocage.</td><td>Une image introuvable ou un réseau coupé donnerait un faux succès. Voir la <a href="#cours-sortie">leçon 4</a>.</td></tr>
+      <tr><td>D7</td><td>Rapports publiés en <strong>artefacts</strong> (JSON, SARIF, texte), gardés <strong>30 jours</strong>, même quand le job échoue (<code>if: always()</code>).</td><td>Les envoyer dans l'onglet <em>Code scanning</em> de GitHub.</td><td>Le critère demande des artefacts. L'envoi SARIF demande la permission <code>security-events: write</code> : c'est une piste d'amélioration, pas un besoin du ticket.</td></tr>
+      <tr><td>D8</td><td>Semgrep utilise les jeux de règles du registre (<code>p/python</code>, <code>p/golang</code>, <code>p/dockerfile</code>, <code>p/github-actions</code>).</td><td>Copier les règles dans le dépôt.</td><td>Risque accepté : ces règles évoluent sans changer de version, donc une Pull Request peut échouer sur une règle nouvelle. Le rapport complet dit laquelle ; on corrige ou on justifie l'exception.</td></tr>
+      <tr><td>D9</td><td>gitleaks reste dans <code>repo-checks</code>, épinglé par digest, et publie un rapport SARIF <code>--redact</code>.</td><td>Le déplacer dans le job <code>sast</code>.</td><td><code>repo-checks</code> lit les commits de la Pull Request, pas seulement les fichiers : un secret ajouté puis effacé reste repéré.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="cours-pourquoi">
+  <h2>Leçon 1 — Pourquoi scanner dans le pipeline</h2>
+  <p>Le pipeline est une <strong>porte</strong> : tout ce qui arrive sur <code>main</code> passe par elle, et la protection de branche
+    interdit la fusion tant que <code>quality-gate</code> n'est pas vert. Mettre un scanner dans cette porte, c'est garantir qu'il est lancé
+    sur <strong>chaque</strong> changement, par tout le monde, sans dépendre de la discipline de chacun.</p>
+  <div class="cols">
+    <div class="card"><h4>Tôt, donc pas cher</h4><p>Une clé repérée dans une Pull Request se retire avant d'être publique. Repérée en production, il faut la révoquer, chercher qui l'a utilisée, et réécrire l'historique.</p></div>
+    <div class="card"><h4>Le même contrôle pour tous</h4><p>Le hook pre-commit peut être contourné (<code>--no-verify</code>) ou absent d'un poste. Le pipeline, non.</p></div>
+    <div class="card"><h4>Une preuve datée</h4><p>Chaque run garde ses rapports : c'est la preuve demandée par l'audit et par la Definition of Done.</p></div>
+  </div>
+  <div class="box retenir"><strong>À retenir</strong>Le pre-commit est un confort pour le développeur ; le pipeline est le contrôle. On garde les deux, avec les mêmes règles (<code>.gitleaks.toml</code>).</div>
+</section>
+
+<section id="cours-familles">
+  <h2>Leçon 2 — Quatre familles de scans</h2>
+  <p>Chaque outil regarde une chose différente. Aucun ne remplace les autres.</p>
+  <table>
+    <thead><tr><th>Famille</th><th>Ce qu'elle cherche</th><th>Outil</th><th>Ce qu'il lit</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Secrets</strong></td><td>Clés, jetons, mots de passe écrits dans le code</td><td>gitleaks</td><td>Les commits de la Pull Request</td></tr>
+      <tr><td rowspan="2"><strong>SAST</strong> (analyse statique du code)</td><td>Motifs dangereux propres à Python : <code>pickle</code>, <code>subprocess</code>, hachage faible</td><td>Bandit</td><td><code>apps/api-python</code></td></tr>
+      <tr><td>Injections, SSRF, désérialisation, workflows GitHub vulnérables</td><td>Semgrep</td><td><code>apps/</code> et <code>.github/</code></td></tr>
+      <tr><td><strong>SCA</strong> (composants et leurs CVE)</td><td>Paquets Debian, bibliothèques Python et Go avec une vulnérabilité publiée</td><td>Trivy image</td><td>Les images construites</td></tr>
+      <tr><td rowspan="3"><strong>Configuration</strong> (misconfiguration)</td><td>Dockerfile mal écrit : image non épinglée, <code>ADD</code>, cache <code>apt</code></td><td>Hadolint</td><td>Les Dockerfiles</td></tr>
+      <tr><td>Conteneur en root, workflow trop permissif ; demain Terraform et Kubernetes</td><td>Checkov</td><td>Tout le dépôt</td></tr>
+      <tr><td>Un second jeu de règles sur les mêmes fichiers</td><td>Trivy config</td><td>Tout le dépôt</td></tr>
+    </tbody>
+  </table>
+  <div class="box piege"><strong>Le piège</strong>Croire qu'un code sans alerte SAST est sûr. Le SAST ne voit que les <em>motifs</em> qu'il connaît ;
+    il ne comprend pas la logique (un contrôle d'accès oublié passe). Les tests (APP-001) et l'audit (SEC-002) couvrent ce qu'il ne voit pas.</div>
+</section>
+
+<section id="cours-seuils">
+  <h2>Leçon 3 — Bloquer ou signaler : le seuil</h2>
+  <p>Si tout bloque, l'équipe apprend à contourner ou à désactiver le scanner (<strong>fatigue d'alertes</strong>). Si rien ne bloque,
+    le scanner est décoratif. Le <strong>seuil</strong> sépare ce qui arrête la fusion de ce qui est seulement montré dans le rapport.</p>
+  <table>
+    <thead><tr><th>Outil</th><th>Bloque sur</th><th>Visible dans le rapport</th><th>Réglé dans</th></tr></thead>
+    <tbody>
+      <tr><td>gitleaks</td><td>Tout secret trouvé</td><td>—</td><td><code>.gitleaks.toml</code></td></tr>
+      <tr><td>Bandit</td><td>Sévérité <code>high</code></td><td>low, medium</td><td><code>ci.yml</code> (<code>--severity-level high</code>)</td></tr>
+      <tr><td>Semgrep</td><td><code>ERROR</code></td><td>WARNING, INFO</td><td><code>ci.yml</code> (compte des <code>ERROR</code>)</td></tr>
+      <tr><td>Checkov</td><td>Tout contrôle en échec</td><td>Exceptions justifiées</td><td><code>security/checkov.yaml</code> et commentaires <code>checkov:skip</code></td></tr>
+      <tr><td>Hadolint</td><td>Niveaux <code>error</code>, <code>warning</code> et <code>info</code></td><td><code>style</code>, dans le journal</td><td>Seuil par défaut d'Hadolint (<code>info</code>)</td></tr>
+      <tr><td>Trivy image</td><td><code>CRITICAL</code></td><td>HIGH, MEDIUM, LOW</td><td><code>security/trivy-image.yaml</code></td></tr>
+      <tr><td>Trivy config</td><td><code>HIGH</code>, <code>CRITICAL</code></td><td>MEDIUM, LOW</td><td><code>ci.yml</code></td></tr>
+    </tbody>
+  </table>
+  <div class="box decision"><strong>Pourquoi un fichier pour la politique de Trivy</strong>
+    Le seuil des images est écrit une seule fois, dans <code>security/trivy-image.yaml</code>. Le job <code>images</code> et le canari lisent ce même fichier :
+    si quelqu'un relâche le seuil, le canari le verra.</div>
+</section>
+
+<section id="cours-sortie">
+  <h2>Leçon 4 — Le code de sortie</h2>
+  <p>GitHub Actions ne lit pas les rapports : il regarde seulement le <strong>code de sortie</strong> de chaque commande. 0 = vert, autre chose = rouge.
+    Un scanner ne bloque donc que s'il sort avec un code non nul quand il trouve quelque chose.</p>
+  <table>
+    <thead><tr><th>Outil</th><th>Trouve quelque chose</th><th>Ce qu'on a dû faire</th></tr></thead>
+    <tbody>
+      <tr><td>gitleaks, Bandit, Hadolint, Checkov</td><td>Sort avec 1</td><td>Rien : c'est leur comportement par défaut.</td></tr>
+      <tr><td>Trivy</td><td>Sort avec 0</td><td><code>exit-code: 1</code> dans la politique.</td></tr>
+      <tr><td>Semgrep</td><td>Sort avec 0</td><td>Compter les résultats <code>ERROR</code> du rapport JSON avec <code>jq</code>, puis échouer s'il y en a.</td></tr>
+    </tbody>
+  </table>
+  <div class="box piege"><strong>Le piège mesuré ici</strong>
+    Checkov 3.4.15, à qui l'on demande d'écrire à la fois sur la console et en SARIF, plante (<code>IsADirectoryError</code>)… et sort avec <strong>0</strong>.
+    Le job aurait été vert sans rien vérifier : c'est un échec <em>ouvert</em> (<em>fail open</em>). Correction : deux passages, l'un pour le rapport,
+    l'autre, bloquant, sur la console seule ; et un canari qui vérifie que ce passage bloque vraiment.</div>
+  <div class="box retenir"><strong>À retenir</strong>Un contrôle de sécurité doit échouer <strong>fermé</strong> (<em>fail closed</em>) : s'il ne peut pas conclure, il refuse.</div>
+</section>
+
+<section id="cours-canaris">
+  <h2>Leçon 5 — Les canaris</h2>
+  <p>Un scan qui reste vert pendant des mois prouve-t-il que le code est sain, ou que le scan est cassé ? On ne peut pas le savoir…
+    sauf en lui présentant, à chaque run, un cas qu'il <strong>doit</strong> refuser. C'est le <strong>canari</strong>, comme celui des mineurs :
+    s'il ne réagit plus, on arrête tout.</p>
+  <pre class="code"><code>tests/security/gates.sh
+  1. gitleaks  + un faux secret généré à la volée     → doit sortir avec 1
+     gitleaks  + un fichier propre                     → doit sortir avec 0
+  2. Trivy     + debian:10.0-slim (17 CVE critiques)   → doit sortir avec 1
+  3. Checkov   + un Dockerfile sans USER (root)        → doit sortir avec 1
+  Tout autre code : « l'outil n'a pas tourné » → le canari échoue</code></pre>
+  <div class="cols">
+    <div class="card"><h4>Pourquoi générer le secret</h4><p>32 caractères aléatoires : il ressemble à une clé, n'appartient à personne, et n'est jamais commité. Un secret écrit dans le dépôt serait public pour toujours.</p></div>
+    <div class="card"><h4>Pourquoi un fichier propre</h4><p>Un gitleaks qui refuse tout passerait aussi le premier test. Le contrôle propre prouve qu'il fait la différence.</p></div>
+    <div class="card"><h4>Pourquoi une vieille image</h4><p><code>debian:10.0-slim</code> (2019), épinglée par digest : ses CVE critiques ne disparaîtront pas. Elle est seulement analysée, jamais lancée.</p></div>
+  </div>
+</section>
+
+<section id="cours-rapports">
+  <h2>Leçon 6 — Rapports et artefacts</h2>
+  <p>Un <strong>artefact</strong> est un fichier qu'un job dépose sur la page du run, téléchargeable pendant une durée choisie. Le rapport sert surtout
+    quand le job <strong>échoue</strong> : il dit quelle ligne ou quelle CVE a bloqué. D'où <code>if: always()</code> sur l'étape de publication.</p>
+  <table>
+    <thead><tr><th>Artefact</th><th>Job</th><th>Contenu</th></tr></thead>
+    <tbody>
+      <tr><td><code>rapport-gitleaks</code></td><td><code>repo-checks / gitleaks</code></td><td><code>gitleaks.sarif</code>, secrets masqués (<code>--redact</code>)</td></tr>
+      <tr><td><code>rapports-sast</code></td><td><code>sast</code></td><td><code>bandit.txt</code>, <code>semgrep.json</code>, <code>semgrep.sarif</code>, <code>results_sarif.sarif</code> (Checkov), <code>trivy-config.sarif</code></td></tr>
+      <tr><td><code>rapports-images</code></td><td><code>images</code></td><td><code>trivy-secureshop-api.json</code>, <code>trivy-secureshop-collector.json</code>, toutes sévérités</td></tr>
+    </tbody>
+  </table>
+  <p><strong>SARIF</strong> est un format JSON standard pour les résultats d'analyse statique : la plupart des outils l'écrivent et la plupart des
+    plateformes (GitHub, IDE) savent l'afficher. 30 jours suffisent pour un sprint et sa revue ; au-delà, le run est relancé.</p>
+</section>
+
+<section id="cours-piege">
+  <h2>Leçon 7 — La Pull Request piégée</h2>
+  <p>Le canari prouve la règle à chaque run, mais en dehors du vrai chemin. La <strong>Pull Request piégée</strong> prouve le chemin complet, une fois,
+    comme une erreur ou un attaquant le ferait : une branche qui contient un faux secret et une image vulnérable, ouverte comme une vraie contribution.</p>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  PR["Pull Request piégée<br/>faux secret + image Debian 10"] --> GL["repo-checks / gitleaks"]
+  PR --> IM["ci / images (Trivy)"]
+  GL -->|"secret trouvé : exit 1"| R1["rouge"]
+  IM -->|"CVE critiques : exit 1"| R2["rouge"]
+  R2 --> QG["quality-gate rouge"]
+  R1 --> NO["fusion impossible"]
+  QG --> NO
+  NO --> CL["Pull Request fermée sans fusion,<br/>branche supprimée"]
+</pre></div>
+  <p class="caption">Elle est ouverte après la fusion de CI-002, puis fermée : rien n'arrive sur <code>main</code>.</p>
+</section>
+
+<section id="conception">
+  <h2>Conception</h2>
+  <div class="diagram"><pre class="mermaid">
+flowchart TB
+  subgraph RC["repo-checks.yml"]
+    G["gitleaks (commits de la PR)<br/>bloque sur tout secret"]
+  end
+  subgraph CI["ci.yml"]
+    D["detect"] --> PY["python"] & GO["go"] & TF["terraform"] & AN["ansible"]
+    D --> IMG["images<br/>Hadolint, build, Trivy CRITICAL,<br/>test de fumée"]
+    D --> S["sast (nouveau)<br/>Bandit high, Semgrep ERROR,<br/>Checkov, Trivy config HIGH"]
+    D --> GA["gates (nouveau)<br/>canaris gitleaks, Trivy, Checkov"]
+    PY & GO & TF & AN & IMG & S & GA --> QG["quality-gate"]
+  end
+  IMG -. "rapports-images" .-> A[("Artefacts<br/>30 jours")]
+  S -. "rapports-sast" .-> A
+  G -. "rapport-gitleaks" .-> A
+</pre></div>
+  <p class="caption">Les deux nouveaux jobs ne dépendent que de <code>detect</code> : ils tournent en parallèle des tests, et <code>quality-gate</code> les attend.</p>
+  <table>
+    <thead><tr><th>Élément</th><th>Choix</th></tr></thead>
+    <tbody>
+      <tr><td>Job <code>sast</code></td><td>Bandit (si l'API change), Semgrep, Checkov, Trivy config ; chaque outil écrit d'abord son rapport, puis lance son passage bloquant.</td></tr>
+      <tr><td>Job <code>gates</code></td><td><code>bash tests/security/gates.sh</code>, sans condition : il tourne à chaque Pull Request.</td></tr>
+      <tr><td>Job <code>images</code></td><td>Rapport Trivy complet en JSON ; le passage bloquant lit <code>security/trivy-image.yaml</code> ; cache de la base de CVE partagé.</td></tr>
+      <tr><td>Configuration</td><td><code>security/checkov.yaml</code> (cadres analysés), <code>security/trivy-image.yaml</code> (seuil des images).</td></tr>
+      <tr><td>Permissions</td><td>Inchangées : <code>contents: read</code> ; l'envoi d'artefacts n'en demande pas d'autre.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="mesures">
+  <h2>Résultats mesurés</h2>
+  <p class="lead">En local, le 14/12/2026, avec les mêmes conteneurs que la CI.</p>
+  <table>
+    <thead><tr><th>Outil</th><th>Résultat sur le dépôt</th><th>Suite donnée</th></tr></thead>
+    <tbody>
+      <tr><td>Bandit</td><td>Aucun résultat</td><td>—</td></tr>
+      <tr><td>Semgrep</td><td>0 résultat, 211 règles sur 29 fichiers</td><td>—</td></tr>
+      <tr><td>Checkov</td><td>Seul <code>CKV_DOCKER_2</code> (pas de <code>HEALTHCHECK</code>) sur les deux Dockerfiles ; 244 contrôles des workflows réussis</td><td>Exception justifiée dans chaque Dockerfile (D3)</td></tr>
+      <tr><td>Trivy config</td><td>Seul <code>DS-0026</code> (<code>HEALTHCHECK</code>), sévérité LOW</td><td>Non bloquant (sous le seuil HIGH)</td></tr>
+      <tr><td>Trivy image</td><td>API : 0 critique, 56 hautes (paquets Debian) ; collecteur : 0</td><td>Inchangé depuis APP-006</td></tr>
+      <tr><td>Canaris</td><td>gitleaks bloque le faux secret (exit 1) et laisse passer le fichier propre ; Trivy bloque Debian 10 (17 CVE critiques, exit 1) ; Checkov bloque le Dockerfile en root (exit 1)</td><td><code>PASS</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="fichiers">
+  <h2>Fichiers touchés</h2>
+  <table>
+    <thead><tr><th>Fichier</th><th>Changement</th></tr></thead>
+    <tbody>
+      <tr><td><code>.github/workflows/ci.yml</code></td><td>Jobs <code>sast</code> et <code>gates</code> ; rapports du job <code>images</code> ; quality-gate attend les deux nouveaux jobs.</td></tr>
+      <tr><td><code>.github/workflows/repo-checks.yml</code></td><td>gitleaks épinglé par digest, rapport SARIF publié.</td></tr>
+      <tr><td><code>security/checkov.yaml</code>, <code>security/trivy-image.yaml</code>, <code>security/README.md</code></td><td>Nouveaux : politique de Checkov, seuil des images, tableau des seuils et règle des exceptions.</td></tr>
+      <tr><td><code>tests/security/gates.sh</code></td><td>Nouveau : les canaris.</td></tr>
+      <tr><td><code>apps/*/Dockerfile</code></td><td>Exception Checkov justifiée pour <code>HEALTHCHECK</code>.</td></tr>
+      <tr><td>Page de la CI, <code>docs/versions.md</code>, <code>docs/backlog-status.md</code>, modèle de menaces</td><td>Documentation, versions, statut.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="criteres">
+  <h2>Critères et preuves</h2>
+  <table>
+    <thead><tr><th>Critère</th><th>Preuve à chaque run</th><th>Preuve de bout en bout</th></tr></thead>
+    <tbody>
+      <tr><td>Un secret factice fait échouer le pipeline</td><td>Canari gitleaks du job <code>gates</code></td><td>PR piégée : <code>repo-checks / gitleaks</code> rouge</td></tr>
+      <tr><td>Une image avec CVE critique est refusée</td><td>Canari Trivy du job <code>gates</code></td><td>PR piégée : <code>ci / images</code> rouge</td></tr>
+      <tr><td>Les rapports sont publiés comme artefacts</td><td>Artefacts <code>rapports-sast</code>, <code>rapports-images</code>, <code>rapport-gitleaks</code> sur le run</td><td>Présents aussi sur le run rouge de la PR piégée</td></tr>
+    </tbody>
+  </table>
+  <div class="box decision"><strong>Statut attendu</strong>
+    Tous les critères se prouvent dans GitHub, sans lab ni AWS : comme CI-001, le ticket passe à <strong>terminé</strong> une fois la PR piégée refusée.</div>
+</section>
+
+<section id="etapes">
+  <h2>Étapes de réalisation</h2>
+  <ol class="steps">
+    <li>Relever les versions et digests des images de Semgrep, Checkov, gitleaks et de l'action <code>upload-artifact</code>.</li>
+    <li>Lancer chaque scanner sur le dépôt ; corriger ou justifier chaque résultat bloquant.</li>
+    <li>Écrire les politiques (<code>security/</code>) et les jobs <code>sast</code> et <code>gates</code> ; publier les rapports.</li>
+    <li>Écrire les canaris ; vérifier qu'un outil qui ne tourne pas fait échouer le canari.</li>
+    <li>Documentation : page de la CI, versions, modèle de menaces, suivi du backlog.</li>
+    <li>Pull Request, CI verte, fusion.</li>
+    <li>Pull Request piégée : constater les échecs, puis la fermer sans fusion et supprimer la branche.</li>
+  </ol>
+  <p>Commandes à lancer par toi : <strong>aucune</strong>. Tout se passe dans GitHub Actions.</p>
+</section>
+
+<section id="hors">
+  <h2>Hors périmètre</h2>
+  <table>
+    <thead><tr><th>Sujet</th><th>Ticket</th></tr></thead>
+    <tbody>
+      <tr><td>Publication des images sur GHCR, scan avant publication</td><td>CI-003</td></tr>
+      <tr><td>Checkov sur Terraform et Kubernetes : activé dès maintenant, il s'appliquera seul quand les fichiers arriveront</td><td>TF-002, K8S-001</td></tr>
+      <tr><td>ZAP baseline (scan dynamique) dans le cluster k3d du runner</td><td>CI-003</td></tr>
+      <tr><td>Refus à l'admission dans le cluster (Kyverno)</td><td>K8S-007</td></tr>
+      <tr><td>Envoi SARIF vers <em>Code scanning</em>, règles Semgrep copiées dans le dépôt, mise à jour automatique des digests</td><td>Pistes d'amélioration</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="glossaire">
+  <h2>Glossaire</h2>
+  <table>
+    <tbody>
+      <tr><th>SAST</th><td>Analyse statique : lire le code sans l'exécuter pour y trouver des motifs dangereux.</td></tr>
+      <tr><th>SCA</th><td>Analyse des composants : lister les dépendances et leurs vulnérabilités publiées.</td></tr>
+      <tr><th>CVE</th><td>Vulnérabilité publiée, avec un identifiant et une sévérité.</td></tr>
+      <tr><th>Seuil</th><td>Niveau de sévérité à partir duquel un scan fait échouer le pipeline.</td></tr>
+      <tr><th>Code de sortie</th><td>Nombre renvoyé par une commande : 0 = succès ; GitHub Actions ne regarde que lui.</td></tr>
+      <tr><th>Fail open / fail closed</th><td>Un contrôle qui ne peut pas conclure laisse passer (ouvert) ou refuse (fermé). La sécurité exige fermé.</td></tr>
+      <tr><th>Canari</th><td>Cas connu pour être mauvais, présenté à chaque run pour prouver que le contrôle réagit encore.</td></tr>
+      <tr><th>Artefact</th><td>Fichier déposé par un job sur la page du run, téléchargeable pendant une durée fixée.</td></tr>
+      <tr><th>SARIF</th><td>Format JSON standard des résultats d'analyse statique.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  Plan de CI-002 · Version 1.0 · 14/12/2026 · Sources : <code>docs/projet/ticket.md</code> (CI-002, CI-003), <code>docs/taches-par-lab.md</code> (CI-002),
+  <code>docs/plans/APP-006-plan.html</code> (décision D5), mesures locales du 14/12/2026.
+</footer>
+</main>
+</div>
+
+<script>
+  (function () {
+    var errorBox = document.getElementById('mermaid-error');
+    function showError(e) {
+      console.error('Rendu Mermaid impossible :', e);
+      if (errorBox) { errorBox.style.display = 'block'; }
+    }
+    function render() {
+      var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      window.mermaid.initialize({
+        startOnLoad: false,
+        theme: dark ? 'dark' : 'default',
+        securityLevel: 'strict',
+        flowchart: { htmlLabels: true, curve: 'basis' }
+      });
+      window.mermaid.run({ querySelector: 'pre.mermaid' }).catch(showError);
+    }
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js';
+    s.integrity = 'sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2';
+    s.crossOrigin = 'anonymous';
+    s.onload = function () { try { render(); } catch (e) { showError(e); } };
+    s.onerror = function () { showError('bibliothèque non chargée'); };
+    document.head.appendChild(s);
+  })();
+</script>
+</body>
+</html>
