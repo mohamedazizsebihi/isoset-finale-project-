@@ -4,6 +4,8 @@ Version du 10/12/2026, **en attente de validation par le formateur**. Rien de ce
 
 Mise à jour le 12/12/2026 selon l'[ADR-23](adr/ADR-23-offre-gratuite.md) : un seul compte AWS sur l'offre gratuite, fédération SAML vers des rôles IAM.
 
+Mise à jour le 15/12/2026 selon l'[ADR-24](adr/ADR-24-haute-disponibilite.md) : le bastion n'est plus une instance NAT, images sur ECR privé, activités guidées de la console et budgets de 150 $ par mois et 8 $ par jour.
+
 ## 1. Ordre proposé
 
 | # | Ticket | Points | Fichiers à créer | Tests lancés en local par l'agent | Ce que le formateur exécute |
@@ -12,12 +14,12 @@ Mise à jour le 12/12/2026 selon l'[ADR-23](adr/ADR-23-offre-gratuite.md) : un s
 | 2 | SEC-001 Modèle de menaces (version initiale, livrée le 13/12/2026) | 3 | [`docs/security/threat-model.md`](security/threat-model.md) | Relecture : au moins 8 menaces, chacune avec sa contre-mesure et sa vérification | Validation dans le rôle du RSSI |
 | 3 | APP-001 API : authentification | 5 | `apps/api-python/` : `pyproject.toml`, `app/` (configuration, modèle `User`, schémas, sécurité, routes), `tests/` | ruff, pytest sur PostgreSQL en conteneur, Bandit | Revue de la Pull Request |
 | 4 | APP-004 Collecteur Go | 5 | `apps/collector-go/` : `go.mod`, `cmd/collector/`, `internal/` (handlers, métriques), tests | `go vet`, `go test -race`, govulncheck | Revue de la Pull Request |
-| — | *ID-001 Socle du compte AWS (formateur)* | *3* | *Dépôt `secureshop-identity`, `aws-iam/` : bucket d'état, CloudTrail, budgets, politique de garde-fous, si tu veux que l'agent les prépare* | *`terraform validate`* | *Tout, avant ID-002 : ouverture du compte sur l'offre gratuite, protection de l'utilisateur root, `apply`* |
+| — | *ID-001 Socle du compte AWS (formateur)* | *3* | *Dépôt `secureshop-identity`, `aws-iam/` : bucket d'état, CloudTrail, budgets, politique de garde-fous, si tu veux que l'agent les prépare* | *`terraform validate`* | *Tout, avant ID-002 : ouverture du compte sur l'offre gratuite, activités guidées de la console (jusqu'à 100 $ de crédits de plus, prérequis du J1 depuis l'ADR-24), protection de l'utilisateur root, `apply`* |
 | 5 | ID-002 Utilisateurs et groupes Entra ID | 5 | Dépôt `secureshop-identity`, `entra/` : providers, variables, utilisateurs, groupes, sorties, tests, script de contrôle des groupes plats | `terraform validate`, `terraform test` avec `azuread` et `random` simulés, tflint, Checkov | `az login`, `init` dans le bucket d'état d'ID-001, `plan`, `apply`, second `plan` vide |
 | — | *ID-003 Fédération SAML vers les rôles IAM (formateur)* | *5* | *`docs/identity/sso.md`, à préparer* | *Aucun* | *Tout, dans le portail Entra ID et la console AWS* |
-| 6 | ID-004 Rôles IAM fédérés et garde-fous | 5 | Dépôt `secureshop-identity`, `aws-iam/` : fournisseur SAML, rôles IAM, permission boundary, rôle OIDC du CI, tests, script de vérification de la matrice | `terraform validate`, `terraform test` avec `aws` simulé, Checkov, shellcheck | `plan`, `apply` dans le compte, script de matrice, refus démontrés, élévation temporaire sur `dev` (rôle `DevAdmin`) |
-| 7 | LAB-003 Prise en main du compte AWS (offre gratuite) | 3 | `docs/runbooks/aws-account.md` | Relecture | Connexion SAML par Entra ID (outil de type saml2aws, à choisir dans LAB-003), `aws sts get-caller-identity`, contrôle des budgets et des crédits |
-| 8 | LAB-002 Lab AWS et poste | 5 | `scripts/check-lab.sh`, `docs/runbooks/lab-access.md`, mise à jour de `docs/versions.md` | shellcheck, exécution du script avec des commandes simulées | VPC, groupes de sécurité, clés, instances (bastion, qui sert d'instance NAT, et edge), `check-lab.sh` |
+| 6 | ID-004 Rôles IAM fédérés et garde-fous | 5 | Dépôt `secureshop-identity`, `aws-iam/` : fournisseur SAML, rôles IAM, permission boundary, rôles OIDC du CI (déploiement vers `dev` et `ci-publish` vers ECR, ADR-24), tests, script de vérification de la matrice | `terraform validate`, `terraform test` avec `aws` simulé, Checkov, shellcheck | `plan`, `apply` dans le compte, script de matrice, refus démontrés, élévation temporaire sur `dev` (rôle `DevAdmin`) |
+| 7 | LAB-003 Prise en main du compte AWS (offre gratuite) | 3 | `docs/runbooks/aws-account.md` | Relecture | Connexion SAML par Entra ID (outil de type saml2aws, à choisir dans LAB-003), `aws sts get-caller-identity`, contrôle des budgets (150 $ par mois, 8 $ par jour) et des crédits |
+| 8 | LAB-002 Lab AWS et poste | 5 | `scripts/check-lab.sh`, `docs/runbooks/lab-access.md`, mise à jour de `docs/versions.md` | shellcheck, exécution du script avec des commandes simulées | VPC, groupes de sécurité, clés, instances (bastion et edge ; révisé par l'ADR-24 : le bastion n'est plus une instance NAT), `check-lab.sh`, destruction en fin de séance |
 | 9 | LNX-001 Utilisateurs et sudo | 2 | `docs/runbooks/server-hardening.md`, modèle de fichier sudoers | `visudo -cf` dans un conteneur | Commandes sur `edge`, preuve du refus de root et des limites de `deploy` |
 | 10 | LNX-002 Durcir SSH | 3 | Suite du runbook, modèle de configuration `sshd` | `sshd -t` dans un conteneur | Application avec une seconde session ouverte, connexion par mot de passe refusée |
 | 11 | LNX-003 Pare-feu et services | 3 | Suite du runbook, modèle nftables, inventaire des services | `nft -c -f` dans un conteneur | Application, nmap depuis le lab |
@@ -99,7 +101,7 @@ Les dix incohérences annoncées le 10/12/2026 sont corrigées (section 6 de `re
 
 **Sprints suivants**
 
-5. CI-003 a besoin d'un rôle OIDC pour ECR et le lab, mais l'OIDC n'est décrit que dans CI-004 et aucun ticket Terraform ne crée ces rôles. **Résolue par l'ADR-23** : CI-003 ne touche plus AWS (publication sur GHCR, cluster k3d dans le runner) ; seul CI-004 utilise un rôle OIDC, préparé avec les rôles IAM d'ID-004.
+5. CI-003 a besoin d'un rôle OIDC pour ECR et le lab, mais l'OIDC n'est décrit que dans CI-004 et aucun ticket Terraform ne crée ces rôles. **Résolue par l'ADR-23** : CI-003 ne touche plus AWS (publication sur GHCR, cluster k3d dans le runner) ; seul CI-004 utilise un rôle OIDC, préparé avec les rôles IAM d'ID-004. **Révisée par l'ADR-24** (15/12/2026) : CI-003 teste les images dans le cluster k3d du runner (`k3d image import`), puis, sur `main` et si tout est vert, les pousse sur ECR avec le rôle OIDC `ci-publish`, créé par ID-004 ; aucun test ne tourne contre AWS. Les dépôts ECR vivent dans l'état Terraform `registry`.
 6. Ordre des P1 : CI-004 passe avant TF-007, dont il dépend. **Résolue par l'ADR-23** : CI-004 ne dépend plus de TF-007 (dépendances : CI-003, ID-004, TF-006, TF-008).
 7. La purge ciblée du cache Cloudflare à chaque changement de produit (figure 13) n'est dans aucun ticket. Elle donnerait un jeton Cloudflare à l'API. **Retirée de la figure 13 le 11/12/2026** : le CDN se met à jour à l'expiration de ses 60 secondes. Décision à confirmer par le formateur.
 8. TF-007 ne bloque pas `/readyz`, contrairement à l'architecture.

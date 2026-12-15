@@ -1,6 +1,6 @@
 # Tâches à réaliser, lab par lab
 
-Version du 11/12/2026, **à valider par le formateur**. Mise à jour le 12/12/2026 selon l'[ADR-23](adr/ADR-23-offre-gratuite.md) : un seul compte AWS sur l'offre gratuite.
+Version du 11/12/2026, **à valider par le formateur**. Mise à jour le 12/12/2026 selon l'[ADR-23](adr/ADR-23-offre-gratuite.md) : un seul compte AWS sur l'offre gratuite. Mise à jour le 15/12/2026 selon l'[ADR-24](adr/ADR-24-haute-disponibilite.md) : ALB devant deux edges en Auto Scaling, une NAT Gateway par zone, trois serveurs k3s, images sur ECR privé, destruction obligatoire après chaque séance.
 
 Ce document découpe le projet en labs, un par module (M0 à M7, puis la clôture), et liste pour chacun les tâches à faire, l'endroit où elles s'exécutent et les preuves à produire.
 
@@ -56,8 +56,9 @@ Les points du lab 0 incluent les tickets du formateur (ID-001, ID-003). Le total
 - [ ] Protéger l'utilisateur root, qui sert de compte d'urgence : MFA, aucune clé d'accès, alerte par e-mail (EventBridge et SNS) à chaque connexion
 - [ ] Créer le bucket d'état Terraform : chiffré, versionné, accès public bloqué, verrouillage natif (`use_lockfile`)
 - [ ] Activer une piste CloudTrail des événements de gestion vers S3, avec 12 mois de conservation
-- [ ] Créer AWS Budgets (alertes à 50 % et 80 % d'un budget mensuel de 20 $) et activer les alertes de l'offre gratuite
-- [ ] Écrire la politique de garde-fous `secureshop-guardrails` : région unique, CloudTrail protégé, ni utilisateur IAM ni clé d'accès, ni Organizations, Control Tower, accord AWS Artifact (HIPAA, SEC) ni Marketplace, types d'instance éligibles seulement, ni NAT Gateway, ni EKS, ni répartiteur de charge
+- [ ] Terminer les activités guidées de la console, qui donnent jusqu'à 100 $ de crédits de plus : prérequis du J1, le projet coûte environ 115 $ (ADR-24, section 6)
+- [ ] Créer AWS Budgets : un budget mensuel de 150 $ (alertes à 50 %, 80 % et 100 %) et un budget quotidien de 8 $ (alerte à 100 %), qui signale un environnement oublié ; activer les alertes de l'offre gratuite
+- [ ] Écrire la politique de garde-fous `secureshop-guardrails` : région unique, CloudTrail protégé, ni utilisateur IAM ni clé d'accès, ni Organizations, Control Tower, accord AWS Artifact (HIPAA, SEC) ni Marketplace, ni réservation ni Savings Plan, types d'instance éligibles seulement, ni EKS, ni répartiteur de charge de type Network ou Gateway, ni point de terminaison VPC d'interface ; NAT Gateway et Application Load Balancer permis (ADR-24, section 5)
 
 L'agent peut préparer le code (`secureshop-identity/aws-iam/`) ou la procédure ; il n'exécute rien.
 
@@ -80,7 +81,7 @@ L'agent peut préparer le code (`secureshop-identity/aws-iam/`) ou la procédure
 
 ### ID-004 — Rôles IAM fédérés et garde-fous · P0 · 5 pts · 🪪 Entra
 
-- [ ] Dans `secureshop-identity/aws-iam/` : rôles IAM PlatformAdmin, DevAdmin, Operator, Developer, SecurityAudit, BillingView, endossés par `sts:AssumeRoleWithSAML`, et rôle OIDC du CI limité au dépôt et à l'environnement GitHub `dev`
+- [ ] Dans `secureshop-identity/aws-iam/` : rôles IAM PlatformAdmin, DevAdmin, Operator, Developer, SecurityAudit, BillingView, endossés par `sts:AssumeRoleWithSAML`, rôle OIDC du CI limité au dépôt et à l'environnement GitHub `dev`, et rôle OIDC `ci-publish` (`ecr:GetAuthorizationToken` et envoi sur les deux dépôts ECR seulement), limité au dépôt et à la branche `main`
 - [ ] Attacher `secureshop-guardrails` comme permission boundary à chaque rôle ; cloisonner `lab` et `dev` par le tag `env`
 - [ ] Affecter les rôles applicatifs selon la matrice de l'ADR-23 : par groupe pendant l'essai P2, sinon par utilisateur
 - [ ] Rôle `DevAdmin` pour administrer `dev` : session d'une heure au plus (`MaxSessionDuration = 3600`), réservé au groupe d'élévation `grp-aws-dev-admin`, sans membre permanent
@@ -99,7 +100,7 @@ L'agent peut préparer le code (`secureshop-identity/aws-iam/`) ou la procédure
 ### LAB-002 — Lab AWS et poste de travail · P0 · 5 pts · 🧪 Lab
 
 - [ ] Installer et épingler les outils du poste dans `docs/versions.md` (Git, AWS CLI, Azure CLI, Terraform, Ansible sous WSL2, kubectl, client SSH)
-- [ ] Créer le premier lab : VPC, groupes de sécurité, clés SSH, bastion (qui sert aussi d'instance NAT) et edge, avec le profil d'instance pour Session Manager
+- [ ] Créer le premier lab : VPC, groupes de sécurité, clés SSH, bastion et edge, avec le profil d'instance pour Session Manager ; sans NAT (le bastion n'est plus une instance NAT, ADR-24), et détruit en fin de séance
 - [ ] Écrire `scripts/check-lab.sh`, testé localement avec des commandes simulées (shellcheck)
 - [ ] Rédiger `docs/runbooks/lab-access.md`
 - [ ] 👤 Formateur : création des ressources et exécution de `check-lab.sh`
@@ -178,37 +179,44 @@ Dépend d'APP-002 : voir le [lab 4](#lab-4--applications-python-et-go-m4).
 
 | Réseau | CIDR | Contenu |
 |---|---|---|
-| Publics A / B | `10.20.0.0/24`, `10.20.1.0/24` | edge, bastion (qui sert d'instance NAT) |
-| Privés « app » A / B | `10.20.10.0/24`, `10.20.11.0/24` | nœuds k3s (sortie par le bastion) |
+| Publics A / B | `10.20.0.0/24`, `10.20.1.0/24` | ALB, une NAT Gateway par zone, bastion d'administration (zone a) |
+| Privés « app » A / B | `10.20.10.0/24`, `10.20.11.0/24` | edges Nginx (Auto Scaling), nœuds k3s (sortie par la NAT Gateway de la zone) |
 | Privés « data » A / B | `10.20.20.0/24`, `10.20.21.0/24` | RDS optionnel, désactivé par défaut (aucune route vers Internet) |
 
-Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans peering ni route vers `dev`. Les instances sont dans une seule zone. Le CI ne crée aucun environnement sur AWS : il déploie dans un cluster k3d, dans le runner (CI-003).
+Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans peering ni route vers `dev`. Les instances sont réparties sur les deux zones (ADR-24) ; PostgreSQL reste épinglé en zone a. Le CI ne crée aucun environnement sur AWS : il déploie dans un cluster k3d, dans le runner (CI-003), puis pousse les images sur ECR.
+
+**Crédits (ADR-24, section 6) :** un environnement démarré coûte environ 0,30 $ par heure, et l'ALB et les NAT Gateways coûtent même instances arrêtées. 👤 `terraform destroy` de `lab` et de `dev` à la fin de chaque séance est obligatoire ; un environnement oublié coûte environ 7 $ par jour.
 
 **Pour tous les modules :** `default_tags` (`owner`, `project`, `env`), types d'instance éligibles au Free plan uniquement, versions des providers épinglées, `terraform fmt`, `validate`, `test` avec un `mock_provider` pour chaque provider, tflint, Checkov. 👤 Le formateur lance `init` avec le backend distant, `plan` et `apply`.
 
 ### TF-001 — Backend d'état distant · P0 · 3 pts
 
-- [ ] Backend S3 dans le bucket créé par ID-001, avec verrouillage natif (`use_lockfile = true`) ; un état par environnement (`lab`, `dev`)
+- [ ] Backend S3 dans le bucket créé par ID-001, avec verrouillage natif (`use_lockfile = true`) ; un état par environnement (`lab`, `dev`), plus l'état `registry` des dépôts ECR, jamais détruit après les séances
 - [ ] Documenter l'amorçage du bucket et le retour arrière
 
 ### TF-002 — Module réseau (VPC) · P0 · 5 pts
 
 - [ ] VPC, subnets publics, « app » et « data » sur deux zones, Internet Gateway
-- [ ] Aucune NAT Gateway, dans `lab` comme dans `dev` : route `0.0.0.0/0` des subnets privés vers l'interface réseau du bastion, qui sert d'instance NAT
+- [ ] Une NAT Gateway publique par zone, chacune avec son Elastic IP attachée, dans `lab` comme dans `dev`
+- [ ] Une table de routage par subnet privé « app » : `0.0.0.0/0` vers la NAT Gateway de sa zone ; aucune route vers Internet pour les subnets « data »
 
 ### TF-003 — Security groups en moindre privilège · P0 · 3 pts
 
-- [ ] `sg-bastion` : TCP 22 depuis les IP d'administration uniquement ; trafic venant des subnets privés « app » pour la fonction NAT
-- [ ] `sg-edge` : en `dev`, TCP 443 depuis les plages IP de Cloudflare (lues par Terraform) si un domaine existe, sinon depuis l'IP d'administration ; en lab, 80 et 443 depuis l'IP d'administration ; 22 depuis `sg-bastion`
-- [ ] `sg-k8s` : port de l'ingress depuis `sg-edge` ; 22 et 6443 depuis `sg-bastion`
+- [ ] `sg-alb` : en `dev`, TCP 443 depuis les plages IP de Cloudflare (lues par Terraform) si un domaine existe, sinon depuis l'IP d'administration ; en lab, 80 et 443 depuis l'IP d'administration
+- [ ] `sg-bastion` : TCP 22 depuis les IP d'administration uniquement ; plus aucun trafic entrant depuis les subnets privés (le bastion n'est plus une instance NAT)
+- [ ] `sg-edge` : TCP 443 depuis `sg-alb` uniquement ; 22 depuis `sg-bastion`
+- [ ] `sg-k8s` : port de l'ingress depuis `sg-edge` ; 22 et 6443 depuis `sg-bastion` ; ports de k3s et d'etcd (2379-2380) entre les nœuds
 - [ ] `sg-rds` : 5432 depuis `sg-k8s` uniquement, créé seulement si RDS est activé
 
-### TF-004 — Module compute (bastion et edge) · P0 · 3 pts
+### TF-004 — Module compute (ALB, edges et bastion) · P0 · 3 pts
 
-- [ ] Instances t3.micro (bastion) et t3.small (edge), IMDSv2 obligatoire avec une limite de sauts à 1
-- [ ] Bastion en instance NAT : *source/dest check* désactivé ; la règle `iptables` MASQUERADE est posée par Ansible
-- [ ] Profil d'instance pour Session Manager, SSM Parameter Store et CloudWatch Logs
-- [ ] IPv4 publique pour le bastion et l'edge seulement ; aucune Elastic IP non attachée
+- [ ] ALB public dans les deux subnets publics : écouteur HTTPS 443 (`ELBSecurityPolicy-TLS13-1-2-2021-06`), redirection 80 vers 443 dans le lab et dans `dev` sans domaine, `drop_invalid_header_fields`, protection contre la désynchronisation stricte, journaux d'accès dans un bucket S3 chiffré (7 jours)
+- [ ] Certificat de l'écouteur importé dans ACM (Origin CA de Cloudflare ou CA de test), clé privée lue dans SSM Parameter Store ; TLS mutuel en mode `verify` avec un *trust store* (certificat d'Authenticated Origin Pulls sur `dev`, CA de test dans le lab)
+- [ ] Deux edges t3.small dans un groupe Auto Scaling sur les deux zones (minimum 2, maximum 3, cible de 60 % de CPU), en subnets privés « app », sans IPv4 publique ; contrôle de santé ELB sur `/healthz`, *instance refresh* à chaque version du modèle de lancement
+- [ ] *User data* du modèle de lancement : `ansible-pull` du playbook de l'edge à un commit épinglé, sans aucun secret sur l'edge
+- [ ] Bastion t3.micro en subnet public a, pour l'administration de secours seulement : *source/dest check* actif, aucune fonction NAT
+- [ ] IMDSv2 obligatoire avec une limite de sauts à 1 ; profil d'instance pour Session Manager, SSM Parameter Store et CloudWatch Logs
+- [ ] IPv4 publique pour le bastion seulement ; aucune Elastic IP non attachée
 
 ### TF-005 — Module données : PostgreSQL en conteneur et module RDS optionnel · P0 · 5 pts
 
@@ -218,7 +226,10 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 
 ### TF-006 — Cluster k3s sur EC2 et tests IaC · P0 · 5 pts
 
-- [ ] k3s : un serveur et un agent en t3.small, en subnet privé « app », sans IPv4 publique
+- [ ] k3s : trois serveurs en etcd embarqué (zones a, b et a, le premier avec `--cluster-init`) et un agent (zone b), tous en t3.small, en subnets privés « app », sans IPv4 publique
+- [ ] Jeton du cluster dans SSM Parameter Store (`SecureString`) ; `--tls-san` avec l'IP privée de chaque serveur ; l'agent connaît les trois serveurs
+- [ ] Snapshots etcd toutes les 6 heures vers un bucket S3 chiffré et versionné (`--etcd-s3`), conservés 7 jours, accès limité au rôle des serveurs
+- [ ] Plugin `ecr-credential-provider` de kubelet (version épinglée) : les nœuds tirent les images d'ECR avec le rôle de leur instance, sans `imagePullSecrets`
 - [ ] API du cluster joignable seulement par le bastion ou une redirection de port Session Manager
 - [ ] `terraform test` sur les modules réseau, compute et k8s
 
@@ -228,14 +239,14 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 - [ ] WAF : Free Managed Ruleset et règles personnalisées ; blocage de `/metrics`, `/healthz` et `/readyz`
 - [ ] Rate limiting sur `POST /auth/login` (une seule règle sur le plan gratuit)
 - [ ] Règles de cache : statiques 1 jour, `GET /products` 60 s, bypass pour `/auth/*`, `/orders*` et toute requête avec `Authorization`
-- [ ] Authenticated Origin Pulls
+- [ ] Enregistrement DNS vers l'ALB ; Authenticated Origin Pulls, vérifiés par le TLS mutuel de l'ALB
 - [ ] Sans domaine : le ticket s'arrête à `terraform validate`, à `terraform test` avec un provider simulé et à la revue de code ; `dev` n'a pas de Cloudflare
 
 ### TF-008 — Environnement lab : isolation, arrêt automatique, destruction · P0 · 5 pts
 
-- [ ] Environnement `envs/lab` qui instancie les modules en `10.30.0.0/16`, sans NAT Gateway, sans Cloudflare, sans RDS, sans route vers `dev`
-- [ ] Arrêt automatique des instances le soir (EventBridge Scheduler)
-- [ ] Procédure de destruction après chaque séance ; preuve que le lab se reconstruit sans intervention manuelle
+- [ ] Environnement `envs/lab` qui instancie les modules en `10.30.0.0/16`, avec ses deux NAT Gateways, sans Cloudflare, sans RDS, sans route vers `dev`
+- [ ] Arrêt automatique des instances le soir (EventBridge Scheduler), en filet de sécurité seulement : l'ALB et les NAT Gateways coûtent même instances arrêtées
+- [ ] Procédure de destruction **obligatoire** de `lab` et de `dev` à la fin de chaque séance ; preuve que le lab se reconstruit sans intervention manuelle ; budget quotidien de 8 $ qui signale un environnement oublié
 
 **Livrable du lab :** `plan` et `apply` propres, état distant, Checkov au vert.
 
@@ -249,7 +260,8 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 
 ### ANS-001 — Inventaire et playbook de base · P0 · 2 pts
 
-- [ ] Inventaires `lab` et `dev`, accès par le bastion ou Session Manager
+- [ ] Inventaire dynamique `aws_ec2` filtré par les tags `env` et `role`, pour `lab` et `dev` ; accès par le bastion ou Session Manager
+- [ ] Playbook de l'edge utilisable par `ansible-pull` (au démarrage d'un edge recréé par l'Auto Scaling, à un commit épinglé, sans secret)
 - [ ] Playbook principal qui applique les rôles
 
 ### ANS-002 — Rôle `hardening` · P0 · 5 pts
@@ -267,7 +279,8 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 
 ### ANS-004 — Rôle `nginx` (reverse proxy) · P0 · 5 pts
 
-- [ ] Reverse proxy vers Traefik
+- [ ] Reverse proxy vers Traefik, derrière l'ALB (HTTPS 443, certificat autosigné généré au démarrage)
+- [ ] IP réelle du client lue dans `X-Forwarded-For`, uniquement depuis le CIDR du VPC (`set_real_ip_from`)
 - [ ] TLS 1.2+, HSTS, `X-Content-Type-Options`, `X-Frame-Options`, CSP
 - [ ] Rate limiting, notamment sur `/auth/login`
 
@@ -282,11 +295,11 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 
 ### ANS-007 — Nginx : verrouillage sur Cloudflare et WAF du lab · P1 · 5 pts
 
-- [ ] `dev` : Authenticated Origin Pulls (certificat client de Cloudflare)
-- [ ] Lab : CA de test du binôme à la place du certificat de Cloudflare
+- [ ] `dev` : Authenticated Origin Pulls (certificat client de Cloudflare), vérifiés par le TLS mutuel de l'ALB (ADR-24)
+- [ ] Lab : CA de test du binôme à la place du certificat de Cloudflare, dans le *trust store* de l'ALB
 - [ ] Lab : ModSecurity ou Coraza avec OWASP CRS, et `proxy_cache` pour reproduire le CDN
 
-**Livrable du lab :** rôles idempotents testés, Nginx verrouillé, WAF sur l'edge du lab, Lynis avant/après.
+**Livrable du lab :** rôles idempotents testés, origine verrouillée par l'ALB, WAF sur les edges du lab, Lynis avant/après.
 
 ---
 
@@ -356,9 +369,9 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 
 ### K8S-001 — Namespace, Deployments et Services · P0 · 5 pts
 
-- [ ] `k8s/base/` : namespace dédié, Deployments et Services de l'API et du collecteur
-- [ ] Overlays `lab` et `dev`, avec PostgreSQL en conteneur (StatefulSet) dans les deux
-- [ ] Images GHCR taguées par SHA de commit et référencées par digest (`@sha256:…`) ; sondes liveness et readiness
+- [ ] `k8s/base/` : namespace dédié, Deployments et Services de l'API et du collecteur, répartis sur les deux zones (`topologySpreadConstraints`)
+- [ ] Overlays `lab` et `dev`, avec PostgreSQL en conteneur (StatefulSet, une réplique épinglée en zone a) dans les deux
+- [ ] Images ECR taguées par SHA de commit et référencées par digest (`@sha256:…`) ; sondes liveness et readiness
 
 ### K8S-002 — Configuration et secrets · P0 · 3 pts
 
@@ -381,8 +394,8 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 
 ### K8S-006 — Autoscaling et observabilité · P1 · 5 pts · sprint 4
 
-- [ ] HPA sur l'API, vérifié pendant le test de charge du lab
-- [ ] Prometheus (24 heures de rétention) et Grafana (optionnel, le cluster n'a que 4 Go de mémoire) : requêtes, erreurs, latence, `LoginFailed`, taux de réussite du cache
+- [ ] HPA sur l'API, vérifié pendant le test de charge du lab ; répartition de l'API, du collecteur et de Traefik sur les deux zones
+- [ ] Prometheus (24 heures de rétention) et Grafana (optionnel, le cluster n'a que 8 Go de mémoire sur quatre nœuds) : requêtes, erreurs, latence, `LoginFailed`, taux de réussite du cache
 - [ ] Alerte sur un pic d'échecs de connexion ; journaux vers CloudWatch Logs
 
 ### K8S-007 — Audit du cluster et politiques d'admission · P1 · 3 pts · sprint 4
@@ -420,11 +433,13 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 - [ ] gitleaks, Bandit, Semgrep, Checkov, Hadolint, Trivy image et config
 - [ ] Échec du pipeline sur un secret ou une CVE critique ; preuve par une Pull Request piégée
 
-### CI-003 — Build, publication sur GHCR et déploiement dans un cluster éphémère du CI · P0 · 5 pts · sprint 4 · 💻 Local
+### CI-003 — Build, déploiement dans un cluster éphémère du CI et publication sur ECR · P0 · 5 pts · sprint 4 · 💻 Local
 
-- [ ] Build, scan, publication sur GHCR avec un tag égal au SHA du commit ; overlays mis à jour avec le digest de l'image
-- [ ] Permissions : `packages: write` pour le job de publication seulement, `contents: read` pour les autres ; aucun identifiant AWS
-- [ ] Cluster k3d créé dans le runner avec l'overlay `lab` : déploiement, smoke tests, tests de NetworkPolicy, ZAP baseline, puis suppression ; rien ne tourne contre AWS
+- [ ] État Terraform `registry` (`infra/terraform/envs/registry`) : dépôts ECR privés `secureshop-api` et `secureshop-collector`, tags immuables, scan à l'envoi, chiffrement AES-256, cycle de vie (20 images taguées, images sans tag supprimées après 7 jours)
+- [ ] Build et scan des images, import dans le cluster k3d du runner (`k3d image import`)
+- [ ] Cluster k3d créé dans le runner avec l'overlay `lab` : déploiement, smoke tests, tests de NetworkPolicy, ZAP baseline, puis suppression ; aucun test ne tourne contre AWS
+- [ ] Sur `main` seulement, et si tout est vert : envoi sur ECR avec un tag égal au SHA du commit, par le rôle OIDC `ci-publish` (créé par ID-004) ; overlays mis à jour avec le digest de l'image
+- [ ] Permissions : `id-token: write` pour le job de publication seulement, `contents: read` pour les autres ; aucune clé AWS dans GitHub
 
 ### CI-004 — Promotion vers AWS dev · P1 · 3 pts · sprint 4 · ☁️ Dev
 
@@ -447,7 +462,7 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 
 - [ ] Charges SQLi et XSS bloquées par ModSecurity ou Coraza avec CRS
 - [ ] Scénarios de cache poisoning et de web cache deception
-- [ ] Origine inaccessible sans le certificat client de la CA de test
+- [ ] Origine inaccessible sans le certificat client de la CA de test (TLS mutuel de l'ALB) ; edges injoignables en direct (sans IPv4 publique)
 
 **Livrable du lab :** pipeline complet, rapport d'audit reçu et rapport d'audit réalisé, correctifs.
 
@@ -466,12 +481,12 @@ Le lab reprend la même structure en `10.30.0.0/16`, dans le même compte, sans 
 
 ### DOC-003 — Comité de pilotage · P0 · 2 pts
 
-- [ ] Présentation de 10 minutes : architecture et ADR, preuves des indicateurs, audit subi, audit réalisé, risques restants (points uniques de défaillance, isolation de `lab` et `dev` dans un seul compte, variante de production)
+- [ ] Présentation de 10 minutes : architecture et ADR, preuves des indicateurs, audit subi, audit réalisé, risques restants (PostgreSQL, dernier point unique de défaillance ; quorum etcd perdu avec la zone a ; isolation de `lab` et `dev` dans un seul compte, variante de production)
 
 ### LAB-004 — Destruction, nettoyage et révocation des accès · P0 · 2 pts
 
-- [ ] 👤 Formateur : `terraform destroy` du lab et de `dev`
-- [ ] Vérifier l'absence de ressources orphelines et de coûts résiduels ; exporter les preuves d'audit (CloudTrail) avant la fermeture du compte Free plan
+- [ ] 👤 Formateur : `terraform destroy` du lab, de `dev` et de l'état `registry` (dépôts ECR)
+- [ ] Vérifier l'absence de ressources orphelines et de coûts résiduels (NAT Gateways, ALB, Elastic IP, volumes EBS, images ECR) ; exporter les preuves d'audit (CloudTrail) avant la fermeture du compte Free plan
 - [ ] Révoquer les accès : retrait des groupes, expiration de `grp-ext-audit`
 
 ---

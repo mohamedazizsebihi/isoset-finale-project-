@@ -303,8 +303,8 @@ jobs:
             docker run --rm -i "$HADOLINT_IMAGE" hadolint - < "$dockerfile"
           done
       # Pourquoi construire ici sans publier : on prouve que les images se construisent
-      # depuis le code relu. La publication sur GHCR, avec packages: write, viendra avec
-      # CI-003 dans un job séparé.
+      # depuis le code relu. La publication sur ECR, par le rôle OIDC ci-publish
+      # (id-token: write), viendra avec CI-003 dans un job séparé, sur main (ADR-24).
       - name: Construire les images
         run: |
           docker build -t secureshop-api:ci apps/api-python

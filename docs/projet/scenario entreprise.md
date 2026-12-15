@@ -1,7 +1,7 @@
 # SecureShop SAS — Scénario d'entreprise « Projet Phoenix »
 
 > Cadre réaliste du projet fil rouge. L'entreprise, les personnes et les chiffres sont **fictifs** : ils servent à donner un contexte professionnel aux exercices.
-> Version 1.1 — 12/12/2026 (offre gratuite, ADR-23)
+> Version 1.2 — 15/12/2026 (haute disponibilité, ADR-24)
 
 ---
 
@@ -38,7 +38,7 @@ Une **squad Phoenix** (les élèves) est mandatée par la direction des système
 **Objectifs mesurables**
 
 - Aucun accès humain à AWS sans passer par l'annuaire central et le MFA.
-- Disponibilité visée de 99,5 % par mois pour la boutique. L'architecture de formation contient des points uniques de défaillance (un edge, un bastion qui sert aussi d'instance NAT, un serveur k3s, PostgreSQL en conteneur) : la squad doit les présenter au comité comme risques résiduels, avec la variante de production.
+- Disponibilité visée de 99,5 % par mois pour la boutique. L'architecture de formation supprime la plupart des points uniques de défaillance (ALB devant deux edges en Auto Scaling, une NAT Gateway par zone, trois serveurs k3s : ADR-24), mais il en reste : PostgreSQL en conteneur, épinglé en zone a, et le quorum etcd perdu avec cette zone, dans un seul compte AWS. La squad doit les présenter au comité comme risques résiduels, avec la variante de production (RDS Multi-AZ, trois serveurs k3s sur trois zones ou EKS, un compte par environnement).
 - Perte de données maximale visée (RPO) de 15 minutes et temps de rétablissement visé (RTO) de 2 heures pour la base de données, démontrés par un test de restauration.
 - Aucune vulnérabilité critique connue au moment d'une mise en production.
 - Un déploiement reproductible par code : on peut reconstruire la plateforme sans intervention manuelle.
@@ -49,8 +49,8 @@ Une **squad Phoenix** (les élèves) est mandatée par la direction des système
 |---|---|
 | RGPD | Minimiser les données, ne rien mettre de personnel dans les logs ni dans le cache, tenir un registre des traitements avec la DPO |
 | Assureur cyber | MFA, journaux d'audit conservés 12 mois, revues d'accès trimestrielles |
-| Budget | Enveloppe cloud de production plafonnée (fictive : 1 500 € par mois) ; la phase Phoenix tient dans les crédits de l'offre gratuite d'AWS, suivis par AWS Budgets |
-| Offre gratuite | Pour la phase Phoenix, un seul compte AWS sur l'offre gratuite « Free plan » : pas d'AWS Organizations (son activation fait passer le compte en offre payante), uniquement des services gratuits ou couverts par les crédits. La séparation par comptes et les services managés (RDS, ECR, NAT Gateway) font partie de la variante de production présentée au comité |
+| Budget | Enveloppe cloud de production plafonnée (fictive : 1 500 € par mois) ; la phase Phoenix tient dans les crédits de l'offre gratuite d'AWS (environ 115 $ pour 200 $ de crédits, activités guidées comprises), à condition de détruire `lab` et `dev` à la fin de chaque séance ; suivi par AWS Budgets (150 $ par mois, 8 $ par jour) |
+| Offre gratuite | Pour la phase Phoenix, un seul compte AWS sur l'offre gratuite « Free plan » : pas d'AWS Organizations (son activation fait passer le compte en offre payante), uniquement des services gratuits ou couverts par les crédits (dont l'ALB, les NAT Gateways et ECR depuis l'ADR-24). La séparation par comptes, IAM Identity Center et RDS Multi-AZ font partie de la variante de production présentée au comité |
 | Délai | Livraison avant le Black Friday ; gel des changements les deux semaines précédentes |
 | Équipe réduite | Tout est automatisé et documenté : la plateforme ne doit pas dépendre d'une seule personne |
 | Séparation des environnements | Les attaques et tests de charge ne se font que dans l'environnement `lab`, jamais en production ni sur une cible tierce |

@@ -22,20 +22,22 @@ Solution de référence du projet fil rouge d'une formation DevOps et cybersécu
 
 ## 2. L'architecture en dix points
 
-Ces décisions ne changent que par un nouvel ADR approuvé par le formateur. Les numéros renvoient à la section 10 d'`architecture.html` ; l'ADR-23 est dans `docs/adr/`.
+Ces décisions ne changent que par un nouvel ADR approuvé par le formateur. Les numéros renvoient à la section 10 d'`architecture.html` ; les ADR-23 et 24 sont dans `docs/adr/`.
 
-1. **Chaîne d'entrée :** Cloudflare → Nginx sur EC2 → Traefik → `api-python`. Traefik remplace ingress-nginx, retiré depuis mars 2026 (ADR-1, 8, 12).
-2. **Cluster :** k3s sur EC2 seulement, un serveur et un agent en t3.small, en subnet privé ; plus d'EKS. Kustomize avec les overlays `lab` et `dev` (ADR-2 modifié par l'ADR-23, ADR-3).
+1. **Chaîne d'entrée :** Cloudflare → ALB → deux Nginx sur EC2 (groupe Auto Scaling sur deux zones, subnets privés) → Traefik → `api-python`. Traefik remplace ingress-nginx, retiré depuis mars 2026 (ADR-1 modifié par l'ADR-24, ADR-8, 12).
+2. **Cluster :** k3s sur EC2 seulement, trois serveurs (etcd embarqué, zones a, b, a) et un agent en t3.small, en subnets privés ; plus d'EKS. Kustomize avec les overlays `lab` et `dev` (ADR-2 modifié par les ADR-23 et 24, ADR-3).
 3. **Clouds :** toute l'application est sur AWS, dans un seul compte sur l'offre gratuite (Free plan), région `us-east-1` ; Azure ne sert qu'à Entra ID (ADR-13, 17, 23).
-4. **Environnements isolés dans ce compte, un état Terraform chacun :** `dev` `10.20.0.0/16`, `lab` `10.30.0.0/16`, sans peering ni route entre eux, cloisonnés par le tag `env`. Le CI ne crée rien sur AWS : il déploie dans un cluster k3d éphémère, dans le runner GitHub Actions (ADR-4, 5, 23).
-5. **Ni NAT Gateway ni RDS, dans `lab` comme dans `dev` :** le bastion sert d'instance NAT ; PostgreSQL tourne en conteneur, le module RDS existe mais reste désactivé. Le lab n'a pas de Cloudflare : ModSecurity ou Coraza avec OWASP CRS et `proxy_cache` reproduisent le WAF et le CDN ; une CA de test remplace le certificat client de Cloudflare (ADR-11, 23).
-6. **Origine verrouillée sur `dev`, si un domaine existe :** `sg-edge` limité aux plages IP de Cloudflare, lues par Terraform, et Authenticated Origin Pulls. Sans domaine, `dev` n'a pas de Cloudflare et `sg-edge` est limité à l'IP d'administration, comme dans le lab (ADR-10 modifié par l'ADR-23).
+4. **Environnements isolés dans ce compte, un état Terraform chacun :** `dev` `10.20.0.0/16`, `lab` `10.30.0.0/16`, sans peering ni route entre eux, cloisonnés par le tag `env`. Le CI ne crée rien sur AWS : il déploie dans un cluster k3d éphémère, dans le runner GitHub Actions, et ne fait que pousser les images sur ECR (ADR-4, 5, 23, 24). Un troisième état, `registry`, garde ECR entre les séances.
+5. **Une NAT Gateway par zone, pas de RDS, dans `lab` comme dans `dev` :** le bastion ne sert plus qu'à l'administration de secours ; PostgreSQL tourne en conteneur, le module RDS existe mais reste désactivé. Le lab n'a pas de Cloudflare : ModSecurity ou Coraza avec OWASP CRS et `proxy_cache` reproduisent le WAF et le CDN ; une CA de test remplace le certificat client de Cloudflare (ADR-11, 23, 24).
+6. **Origine verrouillée sur `dev`, si un domaine existe :** `sg-alb` limité aux plages IP de Cloudflare, lues par Terraform, et Authenticated Origin Pulls vérifié par le TLS mutuel de l'ALB ; les edges n'acceptent que l'ALB. Sans domaine, `dev` n'a pas de Cloudflare et `sg-alb` est limité à l'IP d'administration, comme dans le lab (ADR-10 modifié par les ADR-23 et 24).
 7. **Redis en cache uniquement :** cache-aside, évinçable, et l'API fonctionne sans lui. La révocation des jetons passe par `users.token_version` en base, vérifié à chaque requête (ADR-9, 21).
-8. **Images :** GHCR (`ghcr.io`), images publiques taguées par le SHA du commit et référencées par digest (`@sha256:…`) dans les overlays. Ni ECR ni état `registry` (ADR-23, qui remplace l'ADR-22).
+8. **Images :** ECR privé (`secureshop-api`, `secureshop-collector`), tags immuables, scan à l'envoi, images taguées par le SHA du commit et référencées par digest (`@sha256:…`) dans les overlays ; publication par le rôle OIDC `ci-publish` sur `main`, téléchargement par le rôle des nœuds (ADR-24, qui remplace la section 4 de l'ADR-23).
 9. **Identité :** humains par fédération SAML d'Entra ID vers des rôles IAM du compte, avec MFA ; groupes plats, aucun utilisateur IAM ni clé longue durée ; garde-fous par la permission boundary `secureshop-guardrails` ; administration de `dev` par élévation temporaire sur le rôle `DevAdmin` ; CI par OIDC (ADR-6, 15, 23, qui remplace l'ADR-14 et une partie de l'ADR-16).
 10. **API du cluster :** jamais exposée ; joignable par le bastion ou par une redirection de port Session Manager, y compris pour la promotion vers `dev` (CI-004). IMDSv2 avec une limite de sauts à 1 sur les instances (ADR-23, qui remplace l'ADR-20 et garde son principe).
 
 **Offre gratuite :** le compte reste sur le Free plan. Avant de proposer un service, un réglage de compte ou une action de facturation, vérifie qu'il n'est pas dans la liste des déclencheurs de l'offre payante (ADR-23, section 1 : AWS Organizations, Control Tower, accord HIPAA ou SEC dans AWS Artifact, etc.). N'utilise que des types d'instance éligibles au Free plan.
+
+**Crédits (ADR-24) :** un environnement démarré coûte environ 0,30 $ par heure, et l'ALB et les NAT Gateways coûtent même instances arrêtées. Toute commande que tu prépares pour créer `lab` ou `dev` s'accompagne du `terraform destroy` de fin de séance.
 
 ## 3. La structure du dépôt
 

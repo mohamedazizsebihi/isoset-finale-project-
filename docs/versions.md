@@ -39,7 +39,7 @@ L'environnement de travail retenu est **Ubuntu sous WSL2** : Ansible ne tourne p
 | golangci-lint | 2.16.0, installé le 13/12/2026 dans `~/.local/bin` (somme SHA-256 vérifiée) | Absent | Lint Go (APP-004) |
 | govulncheck | v1.11.0, installé le 13/12/2026 par `go install` | Absent | Vulnérabilités connues des dépendances Go (APP-004) |
 | Hadolint | Non installé : lancé dans son conteneur `hadolint/hadolint:v2.16.1` (épinglé par digest) | Absent | Lint des Dockerfiles (APP-006) |
-| k3d | Non relevé | Non relevé | Cluster éphémère dans le runner GitHub Actions (CI-003) ; version à épingler au ticket |
+| k3d | Non relevé | Non relevé | Cluster éphémère dans le runner GitHub Actions (CI-003), images chargées par `k3d image import` avant l'envoi sur ECR ; version à épingler au ticket |
 | Outil de connexion SAML en ligne de commande (type saml2aws) | Non relevé | Non relevé | Connexion à AWS par Entra ID ; outil à choisir dans LAB-003 |
 
 ## Points d'attention
@@ -95,3 +95,5 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | Bandit du job `sast` | 1.9.4 (même version que `uv.lock`), installé par `pip` | `ci.yml` | CI-002 |
 | `actions/upload-artifact` | v7.0.2 (`cf430e030ddbb5b0abf93d22962f4752f3646cd9`) | `ci.yml`, `repo-checks.yml` | CI-002 |
 | Image vulnérable du canari (analysée, jamais lancée) | `debian:10.0-slim@sha256:6571c463…` (17 CVE critiques au 14/12/2026) | `tests/security/gates.sh` | CI-002 |
+| Images du projet (API, collecteur) | Registre ECR privé en `us-east-1`, dépôts `secureshop-api` et `secureshop-collector` (ADR-24) : tag égal au SHA du commit (tags immuables), référencées par digest (`@sha256:…`) dans les overlays. Les images d'outils tiers de `ghcr.io` (gitleaks, uv) ne changent pas | État Terraform `registry`, `k8s/overlays/` | CI-003 |
+| `ecr-credential-provider` (plugin de kubelet) | À épingler au ticket (version compatible avec celle de k3s) : les nœuds tirent les images d'ECR avec le rôle de leur instance | Nœuds k3s (module k8s) | TF-006 |
