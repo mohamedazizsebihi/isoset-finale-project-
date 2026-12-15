@@ -46,7 +46,7 @@ Titres et dépendances mis à jour le 12/12/2026 selon l'[ADR-23](adr/ADR-23-off
 | APP-002 | API FastAPI : catalogue et commandes | 2 | P0 | 5 | APP-001 | Binôme | à vérifier (tests verts en local et en CI ; lab à venir avec K8S-001, décision D4) |
 | APP-003 | API : sondes de santé et métriques | 2 | P1 | 2 | APP-002 | Binôme | à vérifier (tests verts en local et en CI ; `curl` de `/metrics` à travers l'edge du lab après K8S-003) |
 | APP-004 | Service Go `collector` | 1 | P0 | 5 | — | Binôme | à vérifier (tests verts en local et en CI ; lab à venir avec K8S-001, décision D4) |
-| APP-005 | Émission d'événements par l'API | 2 | P1 | 3 | APP-001, APP-004 | Binôme | à faire |
+| APP-005 | Émission d'événements par l'API | 2 | P1 | 3 | APP-001, APP-004 | Binôme | à vérifier (critères prouvés en local et en CI avec la vraie image du collecteur ; lab à venir avec K8S-001, décision D4) |
 | APP-006 | Dockerfiles sécurisés | 3 | P0 | 5 | APP-002, APP-004 | Binôme | à vérifier (critères prouvés en local et en CI : Hadolint, Trivy, test de fumée non root ; lab à venir avec K8S-001, décision D4) |
 | APP-007 | Analyse statique et tests de charge | 4 | P1 | 3 | APP-006 | Binôme | à faire |
 | APP-008 | Cache Redis dans l'API | 3 | P1 | 5 | APP-002, APP-003 | Binôme | à vérifier (critères prouvés en local et en CI sur un Redis en conteneur ; lab à venir avec K8S-008, décision D4) |
