@@ -132,15 +132,35 @@ jobs:
         run: |
           uv run ruff check --output-format=github .
           uv run ruff format --check .
-      # Pourquoi TEST_DATABASE_URL et TEST_REDIS_URL : en local, testcontainers démarre
-      # PostgreSQL et Redis ; ici les services existent déjà, inutile de relancer Docker.
+      # Pourquoi le vrai collector : le critère d'APP-005 demande de vérifier ses compteurs ;
+      # seul le vrai binaire prouve qu'il accepte ce que l'API envoie (champs stricts,
+      # horodatage RFC 3339). Pourquoi pas un service : un service part d'une image publiée,
+      # et celle-ci n'existe qu'après la fusion ; on construit donc l'image du commit testé,
+      # depuis le même Dockerfile qu'en production (bases épinglées par digest).
+      # Pourquoi 127.0.0.1 et --read-only --cap-drop ALL : le port n'est ouvert qu'au
+      # runner, et le conteneur tourne comme dans le cluster (K8S-001).
+      - name: Démarrer le collector (test d'intégration d'APP-005)
+        working-directory: apps/collector-go
+        run: |
+          docker build --tag secureshop-collector:ci .
+          docker run --detach --name collector --read-only --cap-drop ALL \
+            --publish 127.0.0.1:8081:8081 secureshop-collector:ci
+      # Pourquoi TEST_DATABASE_URL, TEST_REDIS_URL et TEST_COLLECTOR_URL : en local,
+      # testcontainers démarre PostgreSQL, Redis et le collector ; ici ils existent déjà,
+      # inutile de relancer Docker.
       # Pourquoi --cov-fail-under=70 : c'est le seuil des critères d'acceptation ; il bloque
       # la fusion au lieu d'être un chiffre qu'on regarde sans conséquence.
       - name: Tests et couverture
         env:
           TEST_DATABASE_URL: postgresql+psycopg://postgres@localhost:5432/postgres
           TEST_REDIS_URL: redis://localhost:6379/0
+          TEST_COLLECTOR_URL: http://127.0.0.1:8081
         run: uv run pytest --cov --cov-fail-under=70
+      # Pourquoi ce journal : si le test d'intégration échoue, la raison du refus d'un
+      # événement est écrite par le collector, pas par l'API.
+      - name: Journal du collector
+        if: failure()
+        run: docker logs collector
 
   go:
     name: go (vet, test, golangci-lint)

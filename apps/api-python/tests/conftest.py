@@ -1,11 +1,15 @@
-"""Test fixtures: a real PostgreSQL, migrated with Alembic, a real Redis, and the API.
+"""Test fixtures: a real PostgreSQL, migrated with Alembic, a real Redis, the collector,
+and the API.
 
 The database comes from TEST_DATABASE_URL when set (CI service container), otherwise
 from a throwaway container started with testcontainers (Docker required). Redis likewise
-comes from TEST_REDIS_URL or from a container, started only by the tests that use it.
+comes from TEST_REDIS_URL or from a container, started only by the tests that use it. The
+collector comes from TEST_COLLECTOR_URL (started by the CI job) or is built from
+apps/collector-go/Dockerfile: the real binary, not an imitation (APP-005, decision D7).
 """
 
 import os
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -33,10 +37,14 @@ REDIS_IMAGE = "redis:8.12.2-alpine3.23"
 # Test-only signing key: fake, never used outside the test suite.
 TEST_JWT_SECRET = "test-only-jwt-secret-not-used-anywhere-0123456789"
 API_DIR = Path(__file__).resolve().parents[1]
+COLLECTOR_DIR = API_DIR.parent / "collector-go"
+COLLECTOR_PORT = 8081
 # Nothing listens on port 1: the connection is refused at once, like a database that is down.
 UNREACHABLE_DATABASE_URL = "postgresql+psycopg://postgres@127.0.0.1:1/postgres"
 # Same for Redis: every command is refused at once, like a Redis that is down.
 UNREACHABLE_REDIS_URL = "redis://127.0.0.1:1/0"
+# Same for the collector: every event is refused at once, like a collector that is down.
+UNREACHABLE_COLLECTOR_URL = "http://127.0.0.1:1"
 
 
 @pytest.fixture(scope="session")
@@ -93,6 +101,42 @@ def redis_url() -> Iterator[str]:
     with RedisContainer(REDIS_IMAGE) as container:
         host = container.get_container_host_ip()
         yield f"redis://{host}:{container.get_exposed_port(6379)}/0"
+
+
+def wait_for(condition: Callable[[], bool], timeout: float = 30.0) -> None:
+    """Poll until ``condition()`` holds: events and containers are asynchronous."""
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"condition not met within {timeout} s")
+        time.sleep(0.05)
+
+
+def _collector_healthy(url: str) -> bool:
+    try:
+        return httpx.get(f"{url}/healthz", timeout=1).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+@pytest.fixture(scope="session")
+def collector_url() -> Iterator[str]:
+    url = os.environ.get("TEST_COLLECTOR_URL")
+    if url:
+        wait_for(lambda: _collector_healthy(url))
+        yield url
+        return
+    from testcontainers.core.container import DockerContainer
+    from testcontainers.core.image import DockerImage
+
+    with (
+        DockerImage(path=COLLECTOR_DIR, tag="secureshop-collector:test") as image,
+        DockerContainer(str(image)).with_exposed_ports(COLLECTOR_PORT) as container,
+    ):
+        host = container.get_container_host_ip()
+        url = f"http://{host}:{container.get_exposed_port(COLLECTOR_PORT)}"
+        wait_for(lambda: _collector_healthy(url))
+        yield url
 
 
 @pytest.fixture
@@ -212,6 +256,52 @@ def down_redis_client(
     settings = make_settings(database_url, redis_url=UNREACHABLE_REDIS_URL)
     with running_client(configure_app(app, settings, session_factory, clock, publisher)) as c:
         yield c
+
+
+def _events_client(
+    engine: Engine,
+    database_url: str,
+    collector_url: str,
+    session_factory: sessionmaker[Session],
+    clock: FakeClock,
+    publisher: RecordingPublisher,
+) -> Iterator[TestClient]:
+    app = create_app(db_ping=lambda: ping_database(engine))
+    settings = make_settings(database_url, collector_url=collector_url)
+    configure_app(app, settings, session_factory, clock, publisher)
+    # The real publisher of the application, the one the lifespan builds (APP-005).
+    del app.dependency_overrides[get_event_publisher]
+    with running_client(app) as c:
+        yield c
+
+
+@pytest.fixture
+def collector_client(
+    engine: Engine,
+    database_url: str,
+    collector_url: str,
+    session_factory: sessionmaker[Session],
+    clock: FakeClock,
+    publisher: RecordingPublisher,
+) -> Iterator[TestClient]:
+    """The API sending its events to the real collector (APP-005)."""
+    yield from _events_client(
+        engine, database_url, collector_url, session_factory, clock, publisher
+    )
+
+
+@pytest.fixture
+def down_collector_client(
+    engine: Engine,
+    database_url: str,
+    session_factory: sessionmaker[Session],
+    clock: FakeClock,
+    publisher: RecordingPublisher,
+) -> Iterator[TestClient]:
+    """The API with a collector URL configured, while the collector is down (APP-005)."""
+    yield from _events_client(
+        engine, database_url, UNREACHABLE_COLLECTOR_URL, session_factory, clock, publisher
+    )
 
 
 @pytest.fixture

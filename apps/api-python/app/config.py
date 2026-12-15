@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MAX_ACCESS_TOKEN_TTL_SECONDS = 15 * 60
@@ -45,6 +45,16 @@ class Settings(BaseSettings):
     # Connection and command timeout: Redis answers in under a millisecond; past 100 ms it
     # is unwell, and PostgreSQL answers instead.
     redis_timeout_seconds: float = Field(default=0.1, gt=0, le=5)
+
+    # Collector of security events (APP-005). Unset: events only go to the structured log.
+    # Example: http://collector:8081 (Kubernetes Service, K8S-001). Only http and https are
+    # accepted, so a wrong value (file://...) stops the pod at startup.
+    collector_url: AnyHttpUrl | None = None
+    # The collector answers in milliseconds; this delay only holds the sending thread,
+    # never a client request.
+    collector_timeout_seconds: float = Field(default=0.5, gt=0, le=5)
+    # Bounded queue: when the collector is down, memory stays below a megabyte.
+    event_queue_size: int = Field(default=1000, ge=1, le=100_000)
 
     @field_validator("access_token_ttl_seconds")
     @classmethod

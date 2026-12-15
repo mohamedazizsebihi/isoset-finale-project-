@@ -65,7 +65,8 @@ Relevées le 11/12/2026 (dernière version stable publiée). Les actions GitHub 
 | FastAPI, uvicorn | 0.168.0, 0.56.0 | `apps/api-python/pyproject.toml` et `uv.lock` (sommes de contrôle) | APP-001 |
 | SQLAlchemy, Alembic, psycopg | 2.1.10, 1.20.1, 3.3.10 | idem | APP-001 |
 | argon2-cffi, PyJWT, pydantic-settings, email-validator | 25.1.0, 2.15.1, 2.16.4, 2.4.0 | idem | APP-001 |
-| pytest, pytest-cov, httpx, testcontainers | 9.2.0, 7.1.0, 0.29.0, 4.15.0 | idem (groupe `dev`) | APP-001 |
+| pytest, pytest-cov, testcontainers | 9.2.0, 7.1.0, 4.15.0 | idem (groupe `dev`) | APP-001 |
+| httpx | 0.29.0 | idem ; dépendance d'exécution depuis APP-005 (envoi au collecteur), auparavant des tests seulement | APP-001, APP-005 |
 | ruff, Bandit | 0.17.7, 1.9.4 | idem (groupe `dev`) | APP-001 |
 | Image PostgreSQL des tests | `postgres:18.7-alpine3.25` | `apps/api-python/tests/conftest.py` | APP-001 |
 | prometheus-client (Python) | 0.26.0 | `apps/api-python/pyproject.toml` et `uv.lock` | APP-003 |
