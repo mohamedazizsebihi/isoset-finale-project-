@@ -190,7 +190,7 @@
     Les exemples viennent du dépôt : <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code> et <code>tests/images/smoke.sh</code> (APP-006). Les contre-exemples sont fictifs.</p>
   <div class="badges">
     <span class="badge">BuildKit</span><span class="badge">multi-stage</span><span class="badge">distroless</span>
-    <span class="badge">digest</span><span class="badge">non-root</span><span class="badge">Trivy · Hadolint</span><span class="badge">capabilities · seccomp</span><span class="badge">incidents réels</span><span class="badge">dépannage</span>
+    <span class="badge">digest</span><span class="badge">non-root</span><span class="badge">Trivy · Hadolint</span><span class="badge">PID 1 · signaux</span><span class="badge">namespaces · cgroups</span><span class="badge">seccomp · AppArmor · SELinux</span><span class="badge">incidents réels</span><span class="badge">dépannage</span>
   </div>
 </header>
 
@@ -522,7 +522,58 @@ node_modules
 
 <section id="pid1">
   <h2>8. Le processus principal (PID 1)</h2>
-  <p class="lead">À l'arrêt, Docker et Kubernetes envoient <code>SIGTERM</code> au PID 1, puis <code>SIGKILL</code> après un délai (10 s pour <code>docker stop</code>, 30 s par défaut pour Kubernetes). Le PID 1 doit être <strong>l'application</strong>.</p>
+  <p class="lead">Dans un conteneur, le premier processus lancé porte le numéro 1. C'est à lui, et à lui seul, que Docker et Kubernetes envoient le signal d'arrêt. S'il ne le traite pas, l'application est tuée net au bout du délai, au milieu d'une requête ou avec des événements encore en file. Le PID 1 doit être <strong>l'application</strong>, et elle doit savoir s'arrêter.</p>
+
+  <h3>8.1 Pourquoi le PID 1 est particulier</h3>
+  <p>Sur une machine Linux, le PID 1 est <code>systemd</code>. Dans un conteneur, c'est le programme de <code>ENTRYPOINT</code> et <code>CMD</code> : il hérite des trois rôles du processus init, pour lesquels une application n'est en général pas écrite.</p>
+  <div class="cases">
+    <div class="case"><div class="ch"><b>1. Il reçoit le signal d'arrêt</b><small>et lui seul</small></div>
+      <dl><dd><code>docker stop</code> ou la suppression d'un pod envoie <code>SIGTERM</code> au PID 1, pas aux autres processus du conteneur. Si le PID 1 est un shell ou un script qui ne transmet pas le signal, l'application lancée derrière ne le reçoit jamais.</dd></dl></div>
+    <div class="case"><div class="ch"><b>2. Le noyau le protège</b><small>pas d'action par défaut</small></div>
+      <dl><dd>Pour un processus ordinaire, <code>SIGTERM</code> sans gestionnaire le termine. Pour le PID 1, le noyau <strong>ignore</strong> tout signal sans gestionnaire, pour qu'init ne meure pas par accident. Seul <code>SIGKILL</code>, envoyé par le moteur depuis l'hôte, s'impose. Un programme qui n'installe pas de gestionnaire de <code>SIGTERM</code> ne s'arrête donc pas sur <code>docker stop</code>.</dd></dl></div>
+    <div class="case"><div class="ch"><b>3. Il adopte les orphelins</b><small>et doit les « enterrer »</small></div>
+      <dl><dd>Quand un processus meurt avant ses enfants, ceux-ci sont rattachés au PID 1. À leur fin, il doit lire leur code de sortie (<code>wait</code>). Sinon ils restent <em>zombies</em> : morts, mais toujours dans la table des processus, avec leur numéro (8.6).</dd></dl></div>
+  </div>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>Hôte</b><small><code>containerd-shim</code><br>lance et surveille le conteneur</small></div>
+      <div class="arrow">crée</div>
+      <div class="node ok"><b>uvicorn</b><small>PID <strong>1</strong> dans le conteneur<br>PID 48 213 vu de l'hôte (exemple)</small></div>
+      <div class="arrow">adopte</div>
+      <div class="node warn"><b>enfants orphelins</b><small>s'il y en a :<br>sous-processus, scripts</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 8a — Le même processus a deux numéros : 1 dans son espace de noms PID (leçon 10), un autre sur l'hôte. Le moteur envoie les signaux depuis l'hôte.</p>
+
+  <h3>8.2 La séquence d'arrêt</h3>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b><code>docker stop</code></b><small>ou pod supprimé</small></div>
+      <div class="arrow">SIGTERM</div>
+      <div class="node ok"><b>Le PID 1 traite le signal</b><small>finit les requêtes, vide ses files,<br>ferme ses connexions</small></div>
+      <div class="arrow">sort seul</div>
+      <div class="node ok"><b>Code 0</b><small>arrêt propre</small></div>
+    </div>
+    <div class="flow" style="margin-top:12px">
+      <div class="node"><b><code>docker stop</code></b><small>ou pod supprimé</small></div>
+      <div class="arrow">SIGTERM</div>
+      <div class="node bad"><b>Le signal est ignoré</b><small>shell, script,<br>ou aucun gestionnaire</small></div>
+      <div class="arrow">délai écoulé</div>
+      <div class="node bad"><b>SIGKILL : code 137</b><small>tué net, sans nettoyage</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 8b — Le délai de grâce sépare les deux signaux. Le code de sortie dit comment le conteneur s'est terminé (tableau de la leçon 14).</p>
+  <table>
+    <thead><tr><th>Outil</th><th>Délai par défaut</th><th>Où le changer</th></tr></thead>
+    <tbody>
+      <tr><td><code>docker stop</code>, <code>docker run</code></td><td>10 s</td><td><code>docker stop -t</code>, <code>docker run --stop-timeout</code></td></tr>
+      <tr><td>Docker Compose</td><td>10 s</td><td><code>stop_grace_period</code></td></tr>
+      <tr><td>Kubernetes</td><td>30 s</td><td><code>terminationGracePeriodSeconds</code> du pod (8.7)</td></tr>
+    </tbody>
+  </table>
+  <p>Le signal lui-même se change avec l'instruction <code>STOPSIGNAL</code>. Certains programmes s'arrêtent proprement sur un autre signal que <code>SIGTERM</code> : Nginx traite <code>SIGTERM</code> comme un arrêt rapide et <code>SIGQUIT</code> comme un arrêt en douceur, et son image officielle déclare <code>STOPSIGNAL SIGQUIT</code>.</p>
+
+  <h3>8.3 Forme exec et forme shell</h3>
   <div class="vs">
     <div class="ex good"><div class="hd">✅ Forme exec, en tableau JSON (API)</div>
 <pre><code>ENTRYPOINT ["uvicorn", "app.main:app", "--no-server-header"]
@@ -533,6 +584,189 @@ CMD ["--host", "0.0.0.0", "--port", "8000"]</code></pre>
 # devient : /bin/sh -c "uvicorn …"</code></pre>
       <div class="ft">Le PID 1 est <code>sh</code>, qui ne transmet pas le signal : l'application est tuée net à la fin du délai. Et l'image doit contenir un shell.</div></div>
   </div>
+  <p>Ce que Docker lance vraiment, selon la forme choisie :</p>
+  <table>
+    <thead><tr><th>Dans le Dockerfile</th><th>Commande exécutée</th><th>PID 1</th></tr></thead>
+    <tbody>
+      <tr><td><code>ENTRYPOINT ["uvicorn", "app.main:app"]</code><br><code>CMD ["--port", "8000"]</code></td><td><code>uvicorn app.main:app --port 8000</code><br><small><code>CMD</code> donne les arguments par défaut ; <code>docker run image --port 9000</code> les remplace</small></td><td class="good">uvicorn</td></tr>
+      <tr><td><code>CMD uvicorn app.main:app --port 8000</code></td><td><code>/bin/sh -c "uvicorn app.main:app --port 8000"</code></td><td class="bad">sh</td></tr>
+      <tr><td><code>ENTRYPOINT uvicorn app.main:app</code><br><code>CMD ["--port", "8000"]</code></td><td><code>/bin/sh -c "uvicorn app.main:app"</code><br><small>en forme shell, <code>ENTRYPOINT</code> ignore <code>CMD</code> et les arguments de <code>docker run</code></small></td><td class="bad">sh</td></tr>
+      <tr><td><code>ENTRYPOINT ["/entrypoint.sh"]</code><br><code>CMD ["uvicorn", "app.main:app"]</code></td><td><code>/entrypoint.sh uvicorn app.main:app</code></td><td>le script, puis uvicorn s'il finit par <code>exec "$@"</code> (8.6)</td></tr>
+    </tbody>
+  </table>
+  <p>Dans Kubernetes, <code>command</code> remplace <code>ENTRYPOINT</code> et <code>args</code> remplace <code>CMD</code>. Le Job de migrations (K8S-001) réutilisera ainsi l'image de l'API avec <code>command: ["alembic", "upgrade", "head"]</code>.</p>
+  <p>Vérifié sur la base de l'API (<code>python:3.12-slim-trixie</code>), en affichant le nom du PID 1 depuis le conteneur :</p>
+  <table>
+    <thead><tr><th>Lancement</th><th>PID 1 mesuré</th></tr></thead>
+    <tbody>
+      <tr><td><code>sh -c "python …"</code> (une seule commande)</td><td class="bad"><code>sh</code></td></tr>
+      <tr><td><code>sh -c "true; python …"</code> (deux commandes)</td><td class="bad"><code>sh</code></td></tr>
+      <tr><td><code>sh -c "true; exec python …"</code></td><td class="good"><code>python</code></td></tr>
+      <tr><td>forme exec : <code>["python", …]</code></td><td class="good"><code>python</code></td></tr>
+      <tr><td>forme exec avec <code>docker run --init</code></td><td><code>docker-init</code> (tini, fourni par Docker), puis <code>python</code></td></tr>
+    </tbody>
+  </table>
+  <p class="caption">Figure 8c — Le <code>/bin/sh</code> de Debian est <code>dash</code> (0.5.12 ici) : il reste PID 1 même pour une seule commande. <code>bash</code> se remplace parfois par la commande, mais rien ne le garantit : ne pas compter dessus.</p>
+
+  <h3>8.4 Mesuré : combien de temps pour s'arrêter</h3>
+  <table>
+    <thead><tr><th>Cas</th><th>PID 1</th><th>Traite <code>SIGTERM</code> ?</th><th>Arrêt</th><th>Code</th></tr></thead>
+    <tbody>
+      <tr><td>Python, sans gestionnaire de signal</td><td>python</td><td>non : ignoré (8.1)</td><td class="bad">10,3 s</td><td class="bad">137</td></tr>
+      <tr><td>Le même, avec <code>--init</code></td><td>tini</td><td>tini le transmet ; python meurt (action par défaut)</td><td>0,5 s</td><td>143</td></tr>
+      <tr><td>Python, avec gestionnaire de signal</td><td>python</td><td>oui</td><td class="good">0,6 s</td><td class="good">0</td></tr>
+      <tr><td>Le même, derrière <code>sh -c "echo; python …"</code></td><td>sh</td><td>non : <code>sh</code> ne transmet pas</td><td class="bad">10,5 s</td><td class="bad">137</td></tr>
+      <tr><td>Le même, avec <code>exec</code> dans le <code>sh -c</code></td><td>python</td><td>oui</td><td class="good">0,7 s</td><td class="good">0</td></tr>
+      <tr><td><code>secureshop-api</code>, forme exec du Dockerfile</td><td>uvicorn</td><td>oui</td><td class="good">≈ 1 s</td><td class="good">0</td></tr>
+      <tr><td><code>secureshop-api</code> lancée en forme shell</td><td>sh</td><td>non</td><td class="bad">10,3 s</td><td class="bad">137</td></tr>
+      <tr><td><code>secureshop-collector</code> (distroless)</td><td>/collector</td><td>oui (<code>signal.NotifyContext</code>)</td><td class="good">0,4 s</td><td class="good">0</td></tr>
+    </tbody>
+  </table>
+  <div class="diagram">
+    <div class="bars">
+      <div>Python sans gestionnaire</div><div class="bar big" style="width:98%"></div><div>10,3 s</div>
+      <div>Derrière <code>sh -c</code></div><div class="bar big" style="width:100%"></div><div>10,5 s</div>
+      <div><code>secureshop-api</code>, forme shell</div><div class="bar big" style="width:98%"></div><div>10,3 s</div>
+      <div><code>secureshop-api</code>, forme exec</div><div class="bar small" style="width:9.5%"></div><div>≈ 1 s</div>
+      <div><code>secureshop-collector</code></div><div class="bar small" style="width:3.8%"></div><div>0,4 s</div>
+    </div>
+  </div>
+  <p class="caption">Figure 8d — Mesures du 15/12/2026, Docker 29.5.3, <code>docker stop -t 10</code> (le délai par défaut de Docker), conteneurs démarrés depuis au moins 3 s. Un moteur peut être réglé autrement : <code>docker inspect -f '{{.Config.StopTimeout}}'</code> donne le délai d'un conteneur (le Docker Desktop des mesures créait ses conteneurs avec 1 s).</p>
+  <p>Lire ce tableau : un arrêt qui dure <strong>exactement le délai</strong> veut dire que le signal a été ignoré, et le code 137 le confirme (128 + 9, <code>SIGKILL</code>). Le code 143 (128 + 15) veut dire que le processus est mort de <code>SIGTERM</code> lui-même : c'est rapide, mais aucun code de nettoyage n'a tourné. Seul le code 0 prouve un arrêt prévu par l'application.</p>
+
+  <h3>8.5 Ce que font l'API et le collector quand ils reçoivent <code>SIGTERM</code></h3>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ API : journal réel de <code>docker stop</code>, annoté</div>
+<pre><code>INFO: Shutting down
+  # uvicorn ferme le port : plus de nouvelle connexion ;
+  # il attend la fin des requêtes en cours
+INFO: Waiting for application shutdown.
+  # bloc finally du lifespan (app/main.py) :
+  #  - /readyz passe à 503
+  #  - file d'événements vidée, 2 s au plus (APP-005)
+  #  - Redis fermé, serveur de métriques arrêté
+INFO: Application shutdown complete.
+INFO: Finished server process [1]
+  # [1] : uvicorn était bien le PID 1</code></pre>
+      <div class="ft">Code de sortie 0, environ 1 s. Aucune requête coupée, aucun événement perdu.</div></div>
+    <div class="ex good"><div class="hd">✅ Collector : le gestionnaire Go</div>
+<pre><code>ctx, stop := signal.NotifyContext(ctx,
+    syscall.SIGINT, syscall.SIGTERM)
+// SIGTERM annule ctx, puis :
+srv.Shutdown(ctx10s)  // finit les requêtes,
+                      // 10 s au plus
+
+{"msg":"shutting down"}
+{"msg":"shutdown complete"}</code></pre>
+      <div class="ft">Go installe le gestionnaire dès le début de <code>main</code> : le binaire est prêt à s'arrêter en quelques millisecondes. Mesuré : 0,4 s, code 0.</div></div>
+  </div>
+  <div class="box piege"><strong>Mesuré sur notre image : le signal perdu pendant le démarrage</strong>
+    L'API met 3 à 5,5 s à démarrer (six mesures) : Python importe FastAPI, SQLAlchemy et le reste avant que uvicorn installe son gestionnaire de <code>SIGTERM</code>. Pendant ce temps, le PID 1 n'a pas de gestionnaire, et le noyau <strong>jette</strong> le signal : il n'est pas mis en attente (8.1). Trois arrêts envoyés 0,3 s après le lancement : 10,3 s et le code 137 à chaque fois. Avec <code>--init</code> : 0,3 s, code 143.<br>
+    En production, un pod arrêté pendant son démarrage (déploiement annulé, nombre de réplicas réduit) attendra tout le délai de grâce, 30 s. Aucune donnée n'est perdue, puisque le pod n'est pas encore prêt et ne reçoit pas de trafic, mais le déploiement est plus lent. Ajouter <code>tini</code> comme PID 1 de l'image corrige ce cas : la décision appartient à K8S-001.</div>
+
+  <h3>8.6 Scripts d'entrée et zombies</h3>
+  <p>Un script d'entrée sert à préparer le lancement : attendre une dépendance, composer une configuration. Il doit ensuite <strong>se remplacer</strong> par l'application, avec <code>exec</code>, sinon il reste PID 1 et bloque le signal.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Le script se remplace par l'application</div>
+<pre><code>#!/bin/sh
+set -eu
+echo "préparation…"
+exec "$@"      # le script devient la commande :
+               # elle prend le PID 1
+
+# Dockerfile
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["uvicorn", "app.main:app"]</code></pre>
+      <div class="ft"><code>"$@"</code> reprend <code>CMD</code> mot pour mot, guillemets compris. Mesuré (cas <code>exec</code> de 8.4) : 0,7 s, code 0.</div></div>
+    <div class="ex bad"><div class="hd">❌ Le script lance l'application et attend</div>
+<pre><code>#!/bin/sh
+echo "préparation…"
+uvicorn app.main:app   # enfant du script
+
+# PID 1 : /bin/sh /entrypoint.sh
+# SIGTERM reçu par sh, jamais par uvicorn</code></pre>
+      <div class="ft">Mesuré (cas <code>sh -c</code> de 8.4) : 10,5 s, code 137. L'API et le collector n'ont pas de script d'entrée, et le collector n'a même pas de shell pour en exécuter un.</div></div>
+  </div>
+  <p>Les zombies, maintenant. Mesure : un processus lance <code>sh -c "sleep 1 &amp;"</code>. Le <code>sh</code> se termine aussitôt, son enfant <code>sleep</code> devient orphelin et passe au PID 1.</p>
+  <table>
+    <thead><tr><th>PID 1</th><th>Zombies 3 s plus tard</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td><code>python</code> (forme exec)</td><td class="bad">1</td><td>Python n'appelle <code>wait</code> que pour les enfants qu'il a lancés lui-même ; l'orphelin adopté reste zombie.</td></tr>
+      <tr><td><code>docker-init</code> (tini), avec <code>--init</code></td><td class="good">0</td><td>tini est écrit pour être init : il lit le code de sortie de chaque orphelin.</td></tr>
+    </tbody>
+  </table>
+  <p>Chaque zombie garde un numéro de processus. Une application qui lance beaucoup de sous-processus (scripts, conversions, navigateur sans interface) finit par atteindre <code>--pids-limit</code> (leçon 11), et plus rien ne démarre. Les deux images du projet ne lancent aucun sous-processus : pas de zombie possible.</p>
+  <table>
+    <thead><tr><th>Besoin</th><th>Docker</th><th>Kubernetes</th></tr></thead>
+    <tbody>
+      <tr><td>Un init qui transmet les signaux et enterre les orphelins</td><td><code>docker run --init</code></td><td>pas d'option <code>--init</code> : <code>tini</code> dans l'image, en <code>ENTRYPOINT ["tini", "--", …]</code></td></tr>
+      <tr><td>Rien que les orphelins</td><td>idem</td><td><code>shareProcessNamespace: true</code> : le conteneur <code>pause</code> devient PID 1 et les enterre, mais les conteneurs du pod voient alors leurs processus respectifs</td></tr>
+    </tbody>
+  </table>
+
+  <h3>8.7 Dans Kubernetes : l'arrêt d'un pod</h3>
+  <p>Quand un pod est supprimé (déploiement, réduction, nœud vidé), deux choses partent <strong>en même temps</strong> :</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>Réseau</b><small>colonne 1</small></div>
+      <div class="arrow">aussitôt</div>
+      <div class="node"><b>Pod retiré des EndpointSlices</b><small>il n'est plus une cible du Service</small></div>
+      <div class="arrow">un peu plus tard</div>
+      <div class="node warn"><b>Traefik met à jour ses routes</b><small>jusque-là, il envoie encore des requêtes au pod</small></div>
+    </div>
+    <div class="flow" style="margin-top:12px">
+      <div class="node"><b>Conteneur</b><small>colonne 2</small></div>
+      <div class="arrow">aussitôt</div>
+      <div class="node"><b><code>preStop</code></b><small>s'il est défini</small></div>
+      <div class="arrow">puis</div>
+      <div class="node ok"><b>SIGTERM au PID 1</b><small>l'API ferme son port</small></div>
+      <div class="arrow">30 s, <code>preStop</code> compris</div>
+      <div class="node bad"><b>SIGKILL</b><small>si le conteneur tourne encore</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 8e — Rien ne garantit que Traefik a cessé d'envoyer des requêtes quand l'API reçoit <code>SIGTERM</code>. Sans précaution, chaque déploiement renvoie quelques erreurs 502 : des requêtes arrivent sur un port déjà fermé.</p>
+  <p>La parade : un <code>preStop</code> qui attend quelques secondes avant <code>SIGTERM</code>, le temps que les routes soient mises à jour. Attention, un <code>preStop</code> de type <code>exec</code> lance une commande <strong>dans l'image</strong> : le collector n'a ni shell ni <code>sleep</code>. L'action native <code>sleep</code> (bêta, activée par défaut depuis Kubernetes 1.30) ne dépend pas de l'image.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Proposé pour K8S-001 (pas encore déployé)</div>
+<pre><code>spec:
+  terminationGracePeriodSeconds: 30
+  containers:
+    - name: api
+      lifecycle:
+        preStop:
+          sleep:
+            seconds: 5   # laisse Traefik retirer le pod
+# budget : 5 s d'attente + requêtes en cours
+#        + 2 s de file d'événements &lt; 30 s</code></pre>
+      <div class="ft">Pour que le budget tienne, les requêtes en cours doivent aussi être bornées : l'option <code>--timeout-graceful-shutdown</code> d'uvicorn, à fixer dans le même ticket.</div></div>
+    <div class="ex bad"><div class="hd">❌ Deux erreurs fréquentes</div>
+<pre><code>lifecycle:
+  preStop:
+    exec:
+      command: ["sh", "-c", "sleep 5"]
+      # pas de shell dans le collector :
+      # le hook échoue (FailedPreStopHook)
+      # et l'attente n'a pas lieu
+terminationGracePeriodSeconds: 5
+  # plus court que l'arrêt lui-même :
+  # SIGKILL au milieu du nettoyage</code></pre>
+      <div class="ft">Le délai de grâce compte <strong>depuis le début</strong> du <code>preStop</code> : une attente de 5 s dans un délai de 5 s ne laisse rien à l'application.</div></div>
+  </div>
+
+  <h3>8.8 Diagnostiquer un arrêt lent</h3>
+  <table>
+    <thead><tr><th>Question</th><th>Commande</th><th>Ce qu'on lit</th></tr></thead>
+    <tbody>
+      <tr><td>L'image est-elle en forme shell ?</td><td><code>docker inspect -f '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' image</code></td><td><code>["/bin/sh","-c","…"]</code> : forme shell</td></tr>
+      <tr><td>Qui est le PID 1 ?</td><td><code>docker top conteneur</code></td><td>le premier processus listé ; marche sans shell dans l'image, car <code>ps</code> tourne côté moteur</td></tr>
+      <tr><td>Le signal est-il traité ?</td><td><code>time docker stop conteneur</code></td><td>une durée égale au délai : signal ignoré</td></tr>
+      <tr><td>Comment s'est-il terminé ?</td><td><code>docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' conteneur</code></td><td><code>137 false</code> : délai dépassé, pas la mémoire (T3, leçon 14)</td></tr>
+      <tr><td>Et dans Kubernetes ?</td><td><code>kubectl describe pod</code>, puis <code>kubectl get events --field-selector reason=FailedPreStopHook</code></td><td><em>Last State: Terminated</em>, son <em>Reason</em> et son <em>Exit Code</em> ; un hook qui échoue</td></tr>
+      <tr><td>Avant même le build</td><td>Hadolint (DL3025) ; avertissement <code>JSONArgsRecommended</code> de <code>docker build</code></td><td>une forme shell signalée dans le Dockerfile</td></tr>
+    </tbody>
+  </table>
+  <div class="box retenir"><strong>À retenir</strong>
+    Trois règles. <strong>1.</strong> <code>ENTRYPOINT</code> et <code>CMD</code> en forme exec ; un script d'entrée finit par <code>exec "$@"</code>. <strong>2.</strong> L'application traite <code>SIGTERM</code> et finit son travail avant la fin du délai de grâce : la preuve est un code de sortie 0. <strong>3.</strong> Un init (<code>tini</code>) quand l'application lance des sous-processus, ou quand son démarrage est long.</div>
 </section>
 
 <section id="scan">
@@ -567,6 +801,7 @@ exit-code: 1</code></pre>
 
 <section id="isolation">
   <h2>10. Ce qui isole un conteneur</h2>
+  <p class="lead">Un conteneur n'est pas une machine virtuelle : c'est un processus ordinaire de l'hôte, sur le <strong>même noyau</strong> que tous les autres. Ce noyau l'entoure de cinq mécanismes, qui répondent chacun à une question : que voit-il, combien consomme-t-il, quels pouvoirs de root garde-t-il, quels appels système peut-il faire, à quels fichiers peut-il toucher.</p>
   <div class="diagram">
     <div class="onion">
       <div class="ring k"><div class="lbl">Noyau Linux de l'hôte <span>partagé par tous les conteneurs</span></div>
@@ -591,6 +826,221 @@ exit-code: 1</code></pre>
       <tr><td>Ressources</td><td>illimitées</td><td><code>--memory</code>, <code>--cpus</code>, <code>--pids-limit</code></td></tr>
     </tbody>
   </table>
+
+  <h3>10.1 Le chemin d'un appel système</h3>
+  <p>Tout ce que fait un programme passe par des <em>appels système</em> : ouvrir un fichier (<code>openat</code>), créer un processus (<code>clone</code>), monter un disque (<code>mount</code>). Chaque appel traverse plusieurs contrôles, et chacun peut le refuser :</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>Processus</b><small>appelle <code>openat</code>,<br><code>mount</code>, <code>unshare</code>…</small></div>
+      <div class="arrow">1</div>
+      <div class="node bad"><b>seccomp</b><small>cet appel est-il permis ?<br>avant même de l'exécuter</small></div>
+      <div class="arrow">2</div>
+      <div class="node warn"><b>Droits classiques</b><small>UID, permissions des fichiers,<br>capabilities</small></div>
+      <div class="arrow">3</div>
+      <div class="node bad"><b>AppArmor ou SELinux</b><small>la politique obligatoire :<br>s'impose aussi à root</small></div>
+      <div class="arrow">4</div>
+      <div class="node ok"><b>Ressource</b><small>dans les namespaces du conteneur,<br>dans les limites de ses cgroups</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 7b — Root passe les droits classiques (étape 2), mais pas seccomp ni AppArmor ou SELinux. C'est pour cela que ces deux filtres arrêtent des évasions que le non-root seul n'arrête pas.</p>
+
+  <h3>10.2 Les namespaces : ce que le conteneur voit</h3>
+  <p>Un namespace donne au processus sa propre vue d'une ressource du noyau. Docker en crée un de chaque type pour chaque conteneur, <strong>sauf un</strong> :</p>
+  <table>
+    <thead><tr><th>Namespace</th><th>Ce qu'il isole</th><th>Docker, par défaut</th><th>L'option qui le supprime</th></tr></thead>
+    <tbody>
+      <tr><td><code>pid</code></td><td>les numéros de processus : le conteneur ne voit que les siens</td><td class="good">propre au conteneur</td><td><code>--pid=host</code>, <code>hostPID: true</code></td></tr>
+      <tr><td><code>net</code></td><td>interfaces, adresses, ports, routes, règles de pare-feu</td><td class="good">propre</td><td><code>--network host</code>, <code>hostNetwork: true</code></td></tr>
+      <tr><td><code>mnt</code></td><td>l'arborescence de fichiers</td><td class="good">propre</td><td><code>-v /:/host</code>, <code>hostPath</code></td></tr>
+      <tr><td><code>ipc</code></td><td>mémoire partagée, files de messages</td><td class="good">propre</td><td><code>--ipc host</code>, <code>hostIPC: true</code></td></tr>
+      <tr><td><code>uts</code></td><td>le nom d'hôte</td><td class="good">propre</td><td><code>--uts host</code></td></tr>
+      <tr><td><code>cgroup</code></td><td>la vue de l'arbre des cgroups</td><td class="good">propre</td><td><code>--cgroupns host</code></td></tr>
+      <tr><td><code>user</code></td><td>les UID : root du conteneur ≠ root de l'hôte</td><td class="bad"><strong>partagé avec l'hôte</strong></td><td>activé seulement par <code>userns-remap</code>, Docker sans root, ou <code>hostUsers: false</code> dans Kubernetes</td></tr>
+    </tbody>
+  </table>
+  <p>Mesuré dans un conteneur Docker 29.5.3 : <code>/proc/self/ns/user</code> vaut <code>user:[4026531837]</code>, le numéro fixe de l'espace de noms utilisateur initial de l'hôte, et <code>/proc/self/uid_map</code> vaut <code>0 0 4294967295</code> (l'UID 0 du conteneur est l'UID 0 de l'hôte). Les six autres namespaces ont des numéros neufs. C'est pourquoi l'utilisateur non root de la leçon 5 compte autant : sans espace de noms utilisateur, il est la seule chose qui sépare root du conteneur de root de l'hôte.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Namespace <code>pid</code> propre : mesuré</div>
+<pre><code>docker run --rm python:3.12-slim-trixie \
+  sh -c 'ls /proc | grep -c "^[0-9]"'
+3        # le shell, ls, grep : rien d'autre</code></pre>
+      <div class="ft">Le conteneur ne voit pas les processus des autres conteneurs, ni ceux de l'hôte, et ne peut donc pas leur envoyer de signal.</div></div>
+    <div class="ex bad"><div class="hd">❌ <code>--pid=host</code> : le mot de passe d'un voisin, mesuré</div>
+<pre><code>docker run -d -e DB_PASSWORD=exemple-factice … sleep 60
+docker run --rm --pid=host python:3.12-slim-trixie sh -c \
+  'cat /proc/*/environ | tr "\0" "\n" | grep DB_PASSWORD'
+DB_PASSWORD=exemple-factice   # lu depuis un autre conteneur</code></pre>
+      <div class="ft">56 processus visibles au lieu de 3. Un conteneur root avec <code>hostPID</code> lit les variables d'environnement des autres processus : les secrets qu'on y a mis.</div></div>
+  </div>
+  <div class="cases">
+    <div class="case"><div class="ch"><b>« Bad Pods » — Bishop Fox, 2021</b><small>Kubernetes : un seul attribut suffit</small></div>
+      <dl>
+        <dt>Ce qui est montré</dt><dd>Huit pods de test, chacun avec un seul attribut dangereux : <code>privileged</code>, <code>hostPID</code>, <code>hostNetwork</code>, <code>hostIPC</code>, <code>hostPath</code>. Presque chacun mène à une élévation de privilèges : <code>hostPID</code> donne les processus et les secrets des autres pods, <code>hostNetwork</code> le trafic du nœud et ses services locaux, <code>hostPath</code> le disque du nœud.</dd>
+        <dt>La leçon</dt><dd>Ce qu'on ne veut jamais voir doit être <strong>refusé à l'admission</strong> (Pod Security Admission en <code>restricted</code>, ou Kyverno), pas seulement évité par habitude.</dd>
+        <dt class="us">SecureShop</dt><dd>Aucun de ces attributs dans les manifestes de K8S-001 ; la politique d'admission qui les refuse reste à écrire.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://bishopfox.com/blog/kubernetes-pod-privilege-escalation">Bishop Fox, Bad Pods: Kubernetes Pod Privilege Escalation</a></div></div>
+  </div>
+
+  <h3>10.3 Les cgroups : ce que le conteneur consomme</h3>
+  <p>Un cgroup compte et plafonne les ressources d'un groupe de processus. Chaque option de <code>docker run</code> écrit un fichier du cgroup du conteneur (cgroups v2), visible depuis l'intérieur :</p>
+  <table>
+    <thead><tr><th>Option</th><th>Fichier, valeur mesurée</th><th>Au dépassement (mesuré)</th><th>Dans Kubernetes</th></tr></thead>
+    <tbody>
+      <tr><td><code>--memory 64m</code></td><td><code>memory.max = 67108864</code></td><td class="bad">le noyau tue le processus (OOM killer) : code <strong>137</strong>, <code>OOMKilled=true</code></td><td><code>resources.limits.memory</code></td></tr>
+      <tr><td><code>--cpus 0.5</code></td><td><code>cpu.max = 50000 100000</code><br><small>50 ms de calcul toutes les 100 ms</small></td><td>rien ne meurt : le processus est <strong>freiné</strong> (<em>throttling</em>), les temps de réponse montent</td><td><code>resources.limits.cpu</code> ; <code>requests</code> sert au placement</td></tr>
+      <tr><td><code>--pids-limit 50</code></td><td><code>pids.max = 50</code></td><td>49 threads créés, puis <code>can't start new thread</code> : une bombe fork s'arrête là</td><td><code>podPidsLimit</code> du kubelet</td></tr>
+      <tr><td>aucune option</td><td><code>max</code> partout</td><td>un seul conteneur peut affamer tout le nœud</td><td>pas de <code>limits</code></td></tr>
+    </tbody>
+  </table>
+  <div class="box piege"><strong>Mesuré : le runtime ne voit pas la limite</strong>
+    Dans un conteneur limité à <code>--cpus 0.5</code>, Python répond <code>os.cpu_count() = 12</code> : le nombre de cœurs de la machine, pas la limite du cgroup. En production, c'est une cause classique d'incident : un serveur qui calcule son nombre de workers à partir des cœurs (par exemple la règle 2 × cœurs + 1 que recommande Gunicorn, codée avec <code>cpu_count()</code>) en lance 25 dans un demi-cœur, puis sature sa mémoire et se fait tuer en 137.</div>
+  <div class="cases">
+    <div class="case"><div class="ch"><b>La JVM avant Java 10</b><small>mémoire calculée sur l'hôte</small></div>
+      <dl>
+        <dt>Ce qui se passait</dt><dd>La JVM dimensionnait son tas et ses threads d'après la mémoire et les CPU <strong>de l'hôte</strong>. Dans un conteneur limité, elle dépassait la limite du cgroup : tuée en 137, sans erreur Java lisible.</dd>
+        <dt class="fix">Le correctif</dt><dd>JDK-8146115 (Java 10, reporté en 8u191) : la JVM lit les limites du conteneur, option <code>-XX:+UseContainerSupport</code> active par défaut.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://www.oracle.com/java/technologies/javase/8u191-relnotes.html">Oracle, notes de version de Java 8u191</a></div></div>
+    <div class="case"><div class="ch"><b>Go avant 1.25</b><small><code>GOMAXPROCS</code> et le freinage</small></div>
+      <dl>
+        <dt>Ce qui se passait</dt><dd><code>GOMAXPROCS</code> valait le nombre de CPU de la machine. Un service limité à 1 CPU sur un nœud de 32 cœurs lançait 32 fils de calcul, épuisait son quota en quelques millisecondes et restait freiné le reste de la période : des pics de latence inexpliqués.</dd>
+        <dt class="fix">Le correctif</dt><dd>Go 1.25 : <code>GOMAXPROCS</code> suit la limite CPU du cgroup, et se met à jour si elle change.</dd>
+        <dt class="us">SecureShop</dt><dd>Le collector est compilé avec Go 1.27 : déjà protégé. L'API ne lance qu'un processus uvicorn, sans workers multiples.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://go.dev/doc/go1.25">Go 1.25 Release Notes, « Container-aware GOMAXPROCS »</a></div></div>
+    <div class="case"><div class="ch"><b>CVE-2022-0492 — 2022</b><small>Évasion par les cgroups v1</small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>Le fichier <code>release_agent</code> des cgroups v1 désigne un programme que le noyau lance <strong>en root sur l'hôte</strong>. Un conteneur qui parvenait à monter un cgroup et à écrire ce fichier s'évadait.</dd>
+        <dt>Ce qui l'arrêtait</dt><dd>Selon Unit 42, les conteneurs protégés par AppArmor, SELinux <strong>ou</strong> seccomp ne pouvaient pas l'exploiter : seccomp bloque <code>unshare</code>, nécessaire pour obtenir le droit de monter.</dd>
+        <dt class="us">SecureShop</dt><dd>Les cgroups v2 n'ont pas de <code>release_agent</code> (mesuré : <code>0::/</code>, cgroups v2) ; seccomp est exigé par K8S-001.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://unit42.paloaltonetworks.com/cve-2022-0492-cgroups/">Unit 42, CVE-2022-0492</a></div></div>
+  </div>
+
+  <h3>10.4 seccomp : quels appels système</h3>
+  <p>seccomp attache au processus un petit filtre (BPF) que le noyau consulte <strong>à chaque appel système, avant de l'exécuter</strong>. Le filtre est hérité par les enfants et ne peut plus être retiré. Pour chaque appel, il décide : autoriser, refuser avec une erreur (<code>EPERM</code>), journaliser, ou tuer le processus.</p>
+  <ul>
+    <li><strong>Docker</strong> applique par défaut un profil en liste blanche, qui bloque environ 44 appels sur plus de 300 : <code>mount</code>, <code>unshare</code> et <code>clone</code> avec de nouveaux namespaces, <code>keyctl</code> et <code>add_key</code> (le trousseau de clés du noyau, qui n'est pas isolé), <code>bpf</code>, <code>kexec_load</code>, <code>reboot</code>, <code>init_module</code>, <code>clock_settime</code>…</li>
+    <li><strong>Kubernetes</strong>, au contraire, lance les pods <strong>sans filtre</strong> (<code>Unconfined</code>) si le pod ne demande rien et si le kubelet n'a pas l'option <code>SeccompDefault</code>. Il faut écrire <code>seccompProfile: { type: RuntimeDefault }</code> : c'est un critère de K8S-001. Un conteneur <code>privileged</code> tourne toujours sans filtre.</li>
+  </ul>
+  <p>Mesuré avec les réglages de nos images (UID 10001, <code>--cap-drop ALL</code>, <code>no-new-privileges</code>), en ne changeant que seccomp :</p>
+  <table>
+    <thead><tr><th>Test</th><th>Profil par défaut</th><th><code>--security-opt seccomp=unconfined</code></th></tr></thead>
+    <tbody>
+      <tr><td><code>unshare -U -r</code> : créer un espace de noms utilisateur</td><td class="good">refusé : <code>Operation not permitted</code></td><td class="bad">accepté : <code>uid=0(root)</code>, et <code>CapEff: 000001ffffffffff</code>, <strong>toutes</strong> les capabilities dans ce nouvel espace</td></tr>
+      <tr><td><code>add_key</code> : écrire dans le trousseau du noyau</td><td class="good">refusé : <code>Operation not permitted</code></td><td class="bad">accepté</td></tr>
+    </tbody>
+  </table>
+  <p>Lire ce tableau : <code>--cap-drop ALL</code> et le non-root ne suffisent pas. Sans seccomp, un processus sans aucun droit se fabrique un espace de noms où il est root avec <code>CAP_SYS_ADMIN</code>. Ces droits ne valent que dans cet espace, mais ils ouvrent du code du noyau d'ordinaire réservé à root, et chaque faille de ce code devient exploitable depuis le conteneur.</p>
+  <div class="cases">
+    <div class="case"><div class="ch"><b>CVE-2022-0185 — janvier 2022</b><small>Évasion, pods Kubernetes sans seccomp</small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>Un débordement de tas dans le code de montage du noyau (<code>fsconfig</code>), exploitable avec <code>CAP_SYS_ADMIN</code>. Un pod non privilégié l'obtenait par <code>unshare</code>, exactement comme dans la mesure ci-dessus, puis s'évadait vers le nœud.</dd>
+        <dt>Cause racine</dt><dd>Docker bloquait <code>unshare</code> depuis longtemps ; Kubernetes, par défaut, n'appliquait aucun profil seccomp, AppArmor ou SELinux.</dd>
+        <dt class="fix">Ce qui l'aurait évité</dt><dd><code>seccompProfile: RuntimeDefault</code> : <code>unshare</code> est refusé, l'exploit s'arrête à la première étape. Puis le noyau corrigé.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://www.crowdstrike.com/blog/cve-2022-0185-kubernetes-container-escape-using-linux-kernel-exploit/">CrowdStrike, CVE-2022-0185</a></div></div>
+    <div class="case"><div class="ch"><b><code>clone3</code> et glibc 2.34 — juillet 2021</b><small>Panne : le profil bloque une application saine</small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>La nouvelle glibc crée ses threads avec <code>clone3</code>, un appel que le profil de Docker ne connaissait pas et refusait avec <code>EPERM</code>. glibc ne se rabat sur l'ancien <code>clone</code> que si elle reçoit <code>ENOSYS</code> : sur les images récentes (Fedora, puis Ubuntu 21.10), les programmes ne pouvaient plus créer de thread.</dd>
+        <dt class="fix">Le correctif</dt><dd>Le profil répond désormais <code>ENOSYS</code> aux appels qu'il ne connaît pas. Côté exploitation : mettre à jour le moteur avec les images de base.</dd>
+        <dt class="us">La leçon</dt><dd>Un profil seccomp est une dépendance à tenir à jour. Une erreur <code>Operation not permitted</code> inexpliquée après un changement d'image : penser à seccomp avant de le désactiver.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://github.com/moby/moby/issues/42680">moby/moby#42680</a></div></div>
+    <div class="case"><div class="ch"><b>Dirty Pipe, CVE-2022-0847 — 2022</b><small>La limite de seccomp</small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>Une faille du noyau (depuis Linux 5.8) permet d'écrire dans des fichiers en lecture seule, et donc d'injecter du code dans des processus root, avec <code>pipe</code> et <code>splice</code>.</dd>
+        <dt>Pourquoi seccomp n'y peut rien</dt><dd>Ce sont des appels ordinaires, que tout profil autorise. Le noyau est partagé : seule sa mise à jour corrige (5.16.11, 5.15.25, 5.10.102).</dd>
+        <dt class="us">SecureShop</dt><dd>Le correctif du noyau est la vraie défense : les mises à jour de sécurité automatiques des nœuds sont prévues dans le rôle Ansible <code>hardening</code> (ANS-008).</dd>
+      </dl>
+      <div class="src">Source : <a href="https://dirtypipe.cm4all.com/">Max Kellermann, The Dirty Pipe Vulnerability</a></div></div>
+  </div>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Le profil du runtime, écrit explicitement</div>
+<pre><code># Docker : rien à faire, le profil par défaut s'applique
+# Kubernetes : il faut le demander (K8S-001)
+securityContext:
+  seccompProfile:
+    type: RuntimeDefault
+# plus strict : un profil sur mesure, enregistré
+# pendant les tests (Security Profiles Operator)
+#   type: Localhost
+#   localhostProfile: profiles/collector.json</code></pre>
+      <div class="ft">Commencer par <code>RuntimeDefault</code> partout ; un profil sur mesure ne vaut que s'il est généré et testé automatiquement.</div></div>
+    <div class="ex bad"><div class="hd">❌ « Ça ne marche pas, j'enlève seccomp »</div>
+<pre><code>docker run --security-opt seccomp=unconfined …
+# ou, dans Kubernetes : aucun seccompProfile
+# ou : privileged: true « pour déboguer »
+#   → toujours Unconfined</code></pre>
+      <div class="ft">On règle une erreur et on rouvre <code>unshare</code>, <code>mount</code>, <code>bpf</code> pour tout le conteneur. Trouver l'appel refusé (journal d'audit, <code>type=SECCOMP</code>), puis l'autoriser lui seul.</div></div>
+  </div>
+
+  <h3>10.5 AppArmor et SELinux : le contrôle d'accès obligatoire</h3>
+  <p>Les permissions classiques sont <em>discrétionnaires</em> : le propriétaire d'un fichier décide, et root passe outre. AppArmor et SELinux ajoutent un contrôle <em>obligatoire</em> (MAC) : une politique chargée dans le noyau, que ni le processus ni root ne peuvent modifier ni contourner. Une distribution en utilise l'un ou l'autre.</p>
+  <table>
+    <thead><tr><th></th><th>AppArmor</th><th>SELinux</th></tr></thead>
+    <tbody>
+      <tr><td>Principe</td><td>un <strong>profil par programme</strong>, avec des règles sur des <strong>chemins</strong> : « refuser l'écriture dans <code>/proc/sys/**</code> »</td><td>des <strong>étiquettes</strong> sur chaque processus et chaque fichier, et des règles entre étiquettes : « <code>container_t</code> ne peut toucher que <code>container_file_t</code> »</td></tr>
+      <tr><td>Distributions</td><td>Ubuntu, Debian, SUSE ; <strong>les nœuds SecureShop</strong> (Ubuntu LTS)</td><td>RHEL, Fedora, OpenShift ; Amazon Linux 2023, mais en mode <em>permissive</em> par défaut</td></tr>
+      <tr><td>Pour les conteneurs</td><td>profil <code>docker-default</code> : interdit <code>mount</code>, l'écriture dans <code>/proc/sys</code>, <code>/proc/sysrq-trigger</code>, <code>/sys/firmware</code>…</td><td>chaque conteneur est <code>container_t</code> avec une paire de catégories unique (<code>s0:c123,c456</code>) : deux conteneurs ne lisent pas les fichiers l'un de l'autre, même root</td></tr>
+      <tr><td>Modes</td><td><code>enforce</code> (bloque) ou <code>complain</code> (journalise)</td><td><code>enforcing</code>, <code>permissive</code> (journalise seulement), <code>disabled</code></td></tr>
+      <tr><td>Où lire les refus</td><td><code>journalctl -k | grep 'apparmor="DENIED"'</code></td><td><code>ausearch -m AVC -ts recent</code> (« avc: denied »)</td></tr>
+      <tr><td>Dans Kubernetes</td><td><code>securityContext.appArmorProfile</code> (depuis 1.30 ; avant, une annotation)</td><td><code>securityContext.seLinuxOptions</code></td></tr>
+    </tbody>
+  </table>
+  <div class="cases">
+    <div class="case"><div class="ch"><b>runc, CVE-2019-5736, vu par SELinux</b><small>La même faille, deux résultats</small></div>
+      <dl>
+        <dt>Le rappel</dt><dd>Un conteneur malveillant écrase le binaire <code>runc</code> de l'hôte et devient root sur l'hôte (étude de cas de la leçon 13).</dd>
+        <dt class="fix">Ce que SELinux a changé</dt><dd>Selon Red Hat, la faille était <strong>atténuée sur RHEL 7 avec SELinux en mode enforcing</strong> : un processus <code>container_t</code> n'a pas le droit d'écrire dans le binaire de runc, même en root. OpenShift Online et Dedicated, en enforcing sur tous leurs hôtes, n'étaient pas exploitables.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://access.redhat.com/security/vulnerabilities/runcescape">Red Hat, runc container breakout (CVE-2019-5736)</a></div></div>
+    <div class="case"><div class="ch"><b>Le <code>setenforce 0</code> du vendredi soir</b><small>Scénario typique d'exploitation</small></div>
+      <dl>
+        <dt>Le symptôme</dt><dd>Sur un hôte RHEL, <code>docker run -v /srv/data:/data …</code> : <code>Permission denied</code> dans le conteneur, même après <code>chmod 777</code>.</dd>
+        <dt>La mauvaise réponse</dt><dd><code>setenforce 0</code> : ça marche, et l'hôte entier perd SELinux, pour tous les conteneurs, souvent pour des mois.</dd>
+        <dt class="fix">La bonne réponse</dt><dd><code>ausearch -m AVC</code> montre que le dossier n'a pas l'étiquette <code>container_file_t</code>. Monter avec <code>:Z</code> (dossier propre à ce conteneur) ou <code>:z</code> (partagé), qui le ré-étiquette. Jamais sur <code>/home</code> ou <code>/usr</code> : on ré-étiquetterait l'hôte.</dd>
+      </dl>
+      <div class="src">Cas composite, sans source unique : il revient dans la plupart des équipes qui passent sur RHEL.</div></div>
+    <div class="case"><div class="ch"><b>Amazon Linux 2023 : SELinux en <em>permissive</em></b><small>Le piège d'AWS</small></div>
+      <dl>
+        <dt>Le fait</dt><dd>Sur AL2023, SELinux est activé mais en mode <em>permissive</em> : les refus sont journalisés, <strong>pas appliqués</strong>. <code>getenforce</code> répond, les étiquettes existent, et rien n'est bloqué.</dd>
+        <dt class="fix">La parade</dt><dd>Vérifier le mode (<code>getenforce</code> doit répondre <code>Enforcing</code>), lire les journaux en <em>permissive</em> le temps de corriger la politique, puis passer en <em>enforcing</em>.</dd>
+        <dt class="us">SecureShop</dt><dd>Nœuds Ubuntu : AppArmor, pas SELinux. À revoir si l'AMI change.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://docs.aws.amazon.com/linux/al2023/ug/selinux.html">AWS, SELinux sur AL2023</a></div></div>
+  </div>
+  <p>Pour CVE-2022-0492 (10.3), Unit 42 résume ce que montrent les trois évasions par le noyau de cette période : <em>seccomp, avec AppArmor ou SELinux, a suffi à empêcher l'évasion dans les trois cas</em>. Ces filtres ne corrigent pas les failles du noyau ; ils ferment le chemin qui y mène.</p>
+  <p>Un piège d'exploitation, côté Kubernetes : un profil AppArmor <code>Localhost</code> doit être chargé sur <strong>chaque</strong> nœud. S'il manque sur l'un d'eux, par exemple un nœud neuf ajouté par le groupe Auto Scaling, le kubelet refuse le pod. Le profil se déploie donc avec le nœud (Ansible), pas à la main.</p>
+  <div class="box">AppArmor et SELinux n'ont pas pu être mesurés ici : le moteur de Docker Desktop n'en charge aucun (<code>docker info --format '{{.SecurityOptions}}'</code> ne liste que <code>seccomp</code>). Sur un nœud Ubuntu, la même commande liste <code>name=apparmor</code>, et <code>cat /proc/self/attr/current</code> lu dans un conteneur répond <code>docker-default (enforce)</code>.</div>
+
+  <h3>10.6 Les cinq mécanismes dans SecureShop</h3>
+  <table>
+    <thead><tr><th>Mécanisme</th><th>Ce que fait le projet</th><th>Où</th></tr></thead>
+    <tbody>
+      <tr><td>namespaces</td><td>aucun <code>hostPID</code>, <code>hostNetwork</code>, <code>hostIPC</code>, <code>hostPath</code> ; pas d'espace de noms utilisateur, compensé par un UID non root fixe (10001, 65532)</td><td>Dockerfiles (APP-006), manifestes (K8S-001)</td></tr>
+      <tr><td>cgroups</td><td><code>requests</code> et <code>limits</code> sur chaque conteneur</td><td>K8S-001</td></tr>
+      <tr><td>capabilities</td><td>toutes retirées ; ports supérieurs à 1024</td><td>test de fumée (APP-006), K8S-001</td></tr>
+      <tr><td>seccomp</td><td><code>RuntimeDefault</code> explicite, puisque Kubernetes ne l'applique pas tout seul</td><td>critère de K8S-001</td></tr>
+      <tr><td>AppArmor</td><td>profil par défaut du runtime sur les nœuds Ubuntu ; écrire <code>RuntimeDefault</code> plutôt que de compter sur le défaut</td><td>K8S-001 ; un profil sur mesure serait déployé par Ansible</td></tr>
+    </tbody>
+  </table>
+
+  <h3>10.7 Diagnostiquer depuis le conteneur</h3>
+  <table>
+    <thead><tr><th>Question</th><th>Commande</th><th>Ce qu'on lit</th></tr></thead>
+    <tbody>
+      <tr><td>Quels namespaces ?</td><td><code>ls -l /proc/self/ns</code> ; sur l'hôte, <code>lsns</code></td><td><code>user:[4026531837]</code> : celui de l'hôte</td></tr>
+      <tr><td>root d'ici est-il root de l'hôte ?</td><td><code>cat /proc/self/uid_map</code></td><td><code>0 0 4294967295</code> : oui</td></tr>
+      <tr><td>Quelles limites ?</td><td><code>cat /sys/fs/cgroup/{memory,cpu,pids}.max</code></td><td><code>max</code> : aucune limite</td></tr>
+      <tr><td>Déjà tué pour la mémoire ?</td><td><code>grep oom_kill /sys/fs/cgroup/memory.events</code></td><td>le nombre de processus tués par l'OOM killer</td></tr>
+      <tr><td>seccomp est-il actif ?</td><td><code>grep Seccomp /proc/self/status</code></td><td><code>2</code> : filtre actif ; <code>0</code> : aucun</td></tr>
+      <tr><td>Quel profil AppArmor, quelle étiquette SELinux ?</td><td><code>cat /proc/self/attr/current</code></td><td><code>docker-default (enforce)</code>, ou <code>system_u:system_r:container_t:s0:c123,c456</code></td></tr>
+    </tbody>
+  </table>
+  <div class="box retenir"><strong>À retenir</strong>
+    Les namespaces cachent, les cgroups rationnent, seccomp et AppArmor ou SELinux interdisent. Aucun ne suffit seul, et tous dépendent du noyau de l'hôte, qu'il faut tenir à jour. Dans Kubernetes, seccomp n'est <strong>pas</strong> actif par défaut : il faut l'écrire.</div>
 </section>
 
 <section id="runtime">
@@ -891,10 +1341,11 @@ trivy image --scanners secret secureshop-api:abc123</code></pre></div>
       <tr><td>4</td><td><code>USER</code> numérique, différent de 0 ; code en lecture seule</td><td>test de fumée : UID mesuré</td></tr>
       <tr><td>5</td><td>Aucun secret dans <code>ENV</code>, <code>ARG</code> ou une couche</td><td>gitleaks, <code>docker history</code></td></tr>
       <tr><td>6</td><td><code>.dockerignore</code> en liste blanche</td><td>revue</td></tr>
-      <tr><td>7</td><td><code>ENTRYPOINT</code> et <code>CMD</code> en forme exec</td><td>Hadolint (DL3025)</td></tr>
+      <tr><td>7</td><td><code>ENTRYPOINT</code> et <code>CMD</code> en forme exec ; <code>SIGTERM</code> traité, arrêt en code 0</td><td>Hadolint (DL3025), <code>time docker stop</code></td></tr>
       <tr><td>8</td><td>Lancement : <code>--read-only</code>, <code>--cap-drop ALL</code>, <code>no-new-privileges</code>, limites</td><td>test de fumée, Kyverno</td></tr>
-      <tr><td>9</td><td>Jamais <code>--privileged</code>, ni socket Docker, ni <code>hostPath</code></td><td>Kyverno, Checkov</td></tr>
+      <tr><td>9</td><td>Jamais <code>--privileged</code>, ni socket Docker, ni <code>hostPath</code>, <code>hostPID</code>, <code>hostNetwork</code></td><td>Kyverno, Checkov</td></tr>
       <tr><td>10</td><td>Ports liés à 127.0.0.1 en local, et supérieurs à 1024</td><td>revue</td></tr>
+      <tr><td>11</td><td>seccomp <code>RuntimeDefault</code> écrit dans chaque pod ; AppArmor ou SELinux actifs, jamais <code>unconfined</code> ni <code>setenforce 0</code></td><td><code>grep Seccomp /proc/self/status</code>, <code>getenforce</code>, revue</td></tr>
     </tbody>
   </table>
 </section>
@@ -908,15 +1359,23 @@ trivy image --scanners secret secureshop-api:abc123</code></pre></div>
   <details><summary>3. Mon pod est refusé : « image has non-numeric user ». Pourquoi ?</summary>
     <p><code>runAsNonRoot: true</code> exige un UID vérifiable. Avec <code>USER app</code>, Kubernetes ne peut pas savoir si <code>app</code> vaut 0. Écrire <code>USER 10001:10001</code>.</p></details>
   <details><summary>4. Mon conteneur met toujours 10 s à s'arrêter. Pourquoi ?</summary>
-    <p>Forme shell du <code>CMD</code> : le PID 1 est <code>sh</code>, qui ne transmet pas <code>SIGTERM</code>. Docker attend 10 s puis envoie <code>SIGKILL</code>. Passer en forme exec.</p></details>
+    <p>Le PID 1 ignore <code>SIGTERM</code>, et Docker envoie <code>SIGKILL</code> au bout de 10 s. Deux causes : la forme shell (le PID 1 est <code>sh</code>, qui ne transmet pas le signal), ou une application sans gestionnaire de signal (le noyau ignore alors le signal pour le PID 1). Passer en forme exec, ou ajouter <code>--init</code> (leçon 8.4).</p></details>
   <details><summary>5. Un outil de supervision demande <code>-v /var/run/docker.sock:/var/run/docker.sock</code>. Quel risque ?</summary>
     <p>Ce socket pilote le moteur Docker, qui tourne en root : le conteneur peut lancer un conteneur privilégié qui monte <code>/</code>. C'est l'équivalent de root sur l'hôte. C'est ce que Graboid exploitait sur le réseau (étude de cas).</p></details>
   <details><summary>6. Un pod redémarre avec le code 137 juste après chaque déploiement, sans <code>OOMKilled</code>. Première piste ?</summary>
     <p>Il ne s'arrête pas sur <code>SIGTERM</code> et il est tué à la fin du délai de grâce : vérifier la forme exec de <code>ENTRYPOINT</code> et la gestion du signal (T3, leçon 8).</p></details>
+  <details><summary>7. Mon script d'entrée prépare la configuration, puis lance <code>uvicorn app.main:app</code>. Qu'est-ce qui manque ?</summary>
+    <p><code>exec</code> : sans lui, le script reste PID 1 et garde le signal pour lui. Écrire <code>exec "$@"</code> et passer la commande dans <code>CMD</code> (leçon 8.6).</p></details>
+  <details><summary>8. Mon conteneur tourne en UID 10001 avec <code>--cap-drop ALL</code>. Puis-je retirer seccomp sans risque ?</summary>
+    <p>Non. Mesuré : sans seccomp, ce processus crée un espace de noms utilisateur où il est root avec toutes les capabilities, et atteint du code du noyau réservé à root. C'est le chemin de CVE-2022-0185 (leçon 10.4).</p></details>
+  <details><summary>9. Un volume renvoie <code>Permission denied</code> sur un hôte RHEL, malgré <code>chmod 777</code>. Que faire ?</summary>
+    <p>Lire le refus (<code>ausearch -m AVC</code>) : le dossier n'a pas l'étiquette <code>container_file_t</code>. Monter avec <code>:Z</code> ou <code>:z</code>. Jamais <code>setenforce 0</code>, qui retire SELinux à tout l'hôte (leçon 10.5).</p></details>
+  <details><summary>10. Mon pod limité à 1 CPU a des pics de latence, sans erreur. Une piste ?</summary>
+    <p>Le freinage du cgroup (<code>cpu.max</code>) : le programme lance plus de fils de calcul que sa limite, parce qu'il compte les cœurs de la machine. Vérifier ce que voit le runtime (<code>os.cpu_count()</code>, <code>GOMAXPROCS</code>) et l'aligner sur la limite (leçon 10.3).</p></details>
 </section>
 
 <footer>
-  Cours Docker avancé · Version 1.2 · 15/12/2026 (leçon 4 développée, mesures Trivy ; v1.1 : études de cas et dépannage) · Exemples tirés de <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code>, des <code>.dockerignore</code>,
+  Cours Docker avancé · Version 1.3 · 15/12/2026 (leçons 8 et 10 développées : PID 1 et signaux ; namespaces, cgroups, seccomp, AppArmor, SELinux, avec mesures ; v1.2 : leçon 4 et mesures Trivy ; v1.1 : études de cas et dépannage) · Exemples tirés de <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code>, des <code>.dockerignore</code>,
   de <code>tests/images/smoke.sh</code> et de <code>security/trivy-image.yaml</code> ; tailles mesurées sur les images locales du projet. Incidents : sources publiques citées dans chaque carte, vérifiées le 15/12/2026. Voir aussi le <a href="../plans/APP-006-plan.html">plan d'APP-006</a>.
 </footer>
 </main>
