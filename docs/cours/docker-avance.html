@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureShop — Cours Docker avancé : multi-stage, image et conteneur sécurisés</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#1c2330; --muted:#5b6678; --card:#f5f7fa; --line:#dde3ea;
+    --accent:#2563eb; --accent-soft:#e8effd; --ok:#15803d; --ok-soft:#e7f6ec;
+    --warn:#b45309; --warn-soft:#fdf3e4; --bad:#b91c1c; --bad-soft:#fdecec;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f141b; --fg:#e6ebf2; --muted:#9aa6b8; --card:#171e28; --line:#2a3441;
+      --accent:#60a5fa; --accent-soft:#16233a; --ok:#4ade80; --ok-soft:#12261a;
+      --warn:#fbbf24; --warn-soft:#2a2112; --bad:#f87171; --bad-soft:#2c1616;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  .layout{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+  nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;
+    padding:24px 18px;border-right:1px solid var(--line);background:var(--card)}
+  nav h1{font-size:1.05rem;margin:0 0 4px}
+  nav p{margin:0 0 18px;color:var(--muted);font-size:.85rem}
+  nav a{display:block;padding:5px 10px;margin:1px 0;border-radius:6px;
+    color:var(--fg);text-decoration:none;font-size:.9rem}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  nav .grp{margin:16px 0 4px;padding-left:10px;font-size:.72rem;text-transform:uppercase;
+    letter-spacing:.06em;color:var(--muted)}
+  main{padding:40px clamp(18px,4vw,56px);max-width:1120px}
+  header.hero{margin-bottom:28px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+  header.hero h1{font-size:2rem;margin:0 0 8px}
+  header.hero p{margin:0 0 8px;color:var(--muted);max-width:78ch}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .badge{font-size:.78rem;padding:3px 10px;border-radius:999px;
+    background:var(--accent-soft);color:var(--accent);border:1px solid var(--line)}
+  section{margin:44px 0;scroll-margin-top:16px}
+  h2{font-size:1.45rem;margin:0 0 6px}
+  h3{font-size:1.08rem;margin:26px 0 8px}
+  p{max-width:80ch}
+  p.lead{color:var(--muted);margin:0 0 14px}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.92rem}
+  th,td{padding:7px 11px;border:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:var(--card);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;
+    background:var(--card);padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
+  pre{margin:0;background:var(--card);border:1px solid var(--line);border-radius:0 0 10px 10px;padding:12px 14px;
+    overflow:auto;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  pre code{background:none;border:0;padding:0;font-size:inherit}
+  pre.wrap{white-space:pre-wrap;word-break:break-all}
+  .box{border-left:4px solid var(--accent);background:var(--accent-soft);
+    padding:10px 16px;border-radius:0 8px 8px 0;margin:16px 0;max-width:none}
+  .box > strong:first-child{display:block;margin-bottom:2px}
+  .box.retenir{border-color:var(--ok);background:var(--ok-soft)}
+  .box.piege{border-color:var(--bad);background:var(--bad-soft)}
+
+  /* Example / counter-example, side by side */
+  .vs{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin:14px 0}
+  .ex{border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+  .ex .hd{padding:7px 12px;font-weight:600;font-size:.9rem}
+  .ex.good .hd{background:var(--ok-soft);color:var(--ok);border-bottom:2px solid var(--ok)}
+  .ex.bad .hd{background:var(--bad-soft);color:var(--bad);border-bottom:2px solid var(--bad)}
+  .ex pre{border:0;border-radius:0;flex:1}
+  .ex .ft{padding:7px 12px;font-size:.85rem;color:var(--muted);border-top:1px solid var(--line)}
+
+  /* Diagrams in plain HTML/CSS: readable offline and in any viewer */
+  .diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:14px 0 6px;overflow:auto}
+  .caption{font-size:.85rem;color:var(--muted);margin:0 0 16px;text-align:center;max-width:none}
+  .flow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
+  .node{background:var(--bg);border:2px solid var(--accent);border-radius:10px;padding:10px 14px;min-width:130px;text-align:center}
+  .node b{display:block}
+  .node small{color:var(--muted);font-size:.78rem}
+  .node.ok{border-color:var(--ok)} .node.bad{border-color:var(--bad)} .node.warn{border-color:var(--warn)}
+  .arrow{color:var(--muted);font-size:.8rem;text-align:center;white-space:nowrap}
+  .arrow::after{content:"→";display:block;font-size:1.5rem;line-height:1;color:var(--accent)}
+
+  .stack{display:flex;flex-direction:column-reverse;gap:4px;max-width:460px;margin:0 auto}
+  .layer{border-radius:6px;padding:7px 12px;font-size:.88rem;display:flex;justify-content:space-between;gap:10px;
+    background:var(--bg);border:1px solid var(--line)}
+  .layer span{color:var(--muted);font-family:ui-monospace,Consolas,monospace;font-size:.8rem}
+  .layer.rw{border:2px dashed var(--warn);background:var(--warn-soft)}
+  .layer.base{background:var(--accent-soft)}
+  .layer.leak{border:2px solid var(--bad)}
+  .layer.leak span{color:var(--bad)}
+
+  .stages{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:14px;align-items:center}
+  .stage{border:2px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--bg)}
+  .stage h4{margin:0 0 6px;font-size:.98rem}
+  .stage ul{margin:0;padding-left:18px;font-size:.88rem}
+  .stage li.drop{color:var(--muted);text-decoration:line-through}
+  .stage.build{border-color:var(--warn)} .stage.final{border-color:var(--ok)}
+  .size{font-weight:700;font-size:1.25rem}
+  .stage.build .size{color:var(--warn)} .stage.final .size{color:var(--ok)}
+
+  .bars{display:grid;grid-template-columns:220px 1fr 80px;gap:6px 12px;align-items:center;font-size:.88rem}
+  .bar{height:16px;border-radius:4px;min-width:3px}
+  .bar.big{background:var(--bad)} .bar.mid{background:var(--warn)} .bar.small{background:var(--ok)}
+
+  .onion{max-width:640px;margin:0 auto}
+  .ring{border:2px solid var(--line);border-radius:12px;padding:10px 12px 12px;margin-top:6px;background:var(--bg)}
+  .ring > .lbl{font-size:.82rem;font-weight:600;margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .ring > .lbl span{font-weight:400;color:var(--muted)}
+  .ring.k{border-color:var(--bad)} .ring.n{border-color:var(--warn)} .ring.s{border-color:var(--accent)} .ring.c{border-color:var(--ok)}
+  .core{border-radius:8px;padding:8px;text-align:center;background:var(--ok-soft);font-weight:600;font-size:.9rem}
+
+  details{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0;background:var(--card)}
+  summary{cursor:pointer;font-weight:600}
+  details p{margin:8px 0 2px}
+  .tag{display:inline-block;font-size:.74rem;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+  .tag.ok{color:var(--ok)} .tag.bad{color:var(--bad)}
+  footer{margin:56px 0 20px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:14px}
+  footer a{color:var(--accent)}
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+    .stages{grid-template-columns:1fr}
+    .bars{grid-template-columns:130px 1fr 64px}
+  }
+  @media print{ nav{display:none} .layout{display:block} .diagram,.ex{break-inside:avoid} }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav aria-label="Sommaire">
+  <h1>Docker avancé</h1>
+  <p>Multi-stage, image et conteneur sécurisés</p>
+  <div class="grp">Les bases utiles</div>
+  <a href="#carte">0. La carte</a>
+  <a href="#couches">1. Les couches et le cache</a>
+  <div class="grp">Construire</div>
+  <a href="#multistage">2. Le build multi-stage</a>
+  <div class="grp">Sécuriser l'image</div>
+  <a href="#epingler">3. Épingler la base</a>
+  <a href="#minimale">4. Une base minimale</a>
+  <a href="#nonroot">5. Utilisateur non root</a>
+  <a href="#secrets">6. Les secrets</a>
+  <a href="#dockerignore">7. Le .dockerignore</a>
+  <a href="#pid1">8. Le processus principal</a>
+  <a href="#scan">9. Scanner et prouver</a>
+  <div class="grp">Sécuriser le conteneur</div>
+  <a href="#isolation">10. Ce qui isole un conteneur</a>
+  <a href="#runtime">11. Les options d'exécution</a>
+  <a href="#k8s">12. La même chose dans Kubernetes</a>
+  <div class="grp">Pour finir</div>
+  <a href="#checklist">Check-list</a>
+  <a href="#quiz">Teste-toi</a>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>Docker avancé : multi-stage, image et conteneur sécurisés</h1>
+  <p>Format court : pour chaque notion, un schéma, un <strong>exemple</strong> <span class="tag ok">✅ à faire</span> et un <strong>contre-exemple</strong> <span class="tag bad">❌ à éviter</span>.
+    Les exemples viennent du dépôt : <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code> et <code>tests/images/smoke.sh</code> (APP-006). Les contre-exemples sont fictifs.</p>
+  <div class="badges">
+    <span class="badge">BuildKit</span><span class="badge">multi-stage</span><span class="badge">distroless</span>
+    <span class="badge">digest</span><span class="badge">non-root</span><span class="badge">Trivy · Hadolint</span><span class="badge">capabilities · seccomp</span>
+  </div>
+</header>
+
+<section id="carte">
+  <h2>0. La carte : du Dockerfile au conteneur</h2>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>Dockerfile</b><small>la recette</small></div>
+      <div class="arrow">docker build</div>
+      <div class="node ok"><b>Image</b><small>couches en lecture seule,<br>identifiée par un digest</small></div>
+      <div class="arrow">docker push</div>
+      <div class="node"><b>Registre</b><small>ECR privé, tags immuables,<br>scan à l'envoi</small></div>
+      <div class="arrow">docker run / kubelet</div>
+      <div class="node warn"><b>Conteneur</b><small>un processus isolé<br>+ une couche inscriptible</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 1 — Deux moments, deux familles de défenses : la sécurité de l'<strong>image</strong> se décide au build ; celle du <strong>conteneur</strong>, au lancement.</p>
+  <div class="box retenir"><strong>À retenir</strong>
+    Un conteneur n'est pas une machine virtuelle : c'est un processus de l'hôte, qui <strong>partage le noyau</strong> de l'hôte. Ce qui le sépare du reste, ce sont des réglages du noyau (leçon 10). Mal réglés, ils ne séparent presque rien.</div>
+</section>
+
+<section id="couches">
+  <h2>1. Les couches et le cache</h2>
+  <p class="lead">Chaque instruction <code>RUN</code>, <code>COPY</code> ou <code>ADD</code> ajoute une couche. Une couche ne disparaît jamais : on ne peut qu'en ajouter une autre par-dessus.</p>
+  <div class="diagram">
+    <div class="stack">
+      <div class="layer base">FROM python:3.12.16-slim-trixie@sha256:… <span>base</span></div>
+      <div class="layer">COPY pyproject.toml uv.lock <span>change rarement</span></div>
+      <div class="layer">RUN uv sync --locked --no-dev <span>long, en cache</span></div>
+      <div class="layer">COPY app ./app <span>change à chaque commit</span></div>
+      <div class="layer rw">couche du conteneur (inscriptible) <span>--read-only : interdite</span></div>
+    </div>
+  </div>
+  <p class="caption">Figure 2 — Une image est une pile de couches, lue de bas en haut. Une couche modifiée invalide le cache de toutes celles du dessus.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Dépendances d'abord, code ensuite</div>
+<pre><code>COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-cache
+COPY app ./app</code></pre>
+      <div class="ft">Un changement de code ne relance pas l'installation : build en quelques secondes.</div></div>
+    <div class="ex bad"><div class="hd">❌ Tout copier d'un coup</div>
+<pre><code>COPY . .
+RUN pip install -r requirements.txt</code></pre>
+      <div class="ft">Chaque commit réinstalle tout ; et <code>COPY . .</code> embarque ce qui traîne (<code>.env</code>, <code>.git</code>…).</div></div>
+  </div>
+</section>
+
+<section id="multistage">
+  <h2>2. Le build multi-stage</h2>
+  <p class="lead">Plusieurs <code>FROM</code> dans un même Dockerfile. Les premiers étages (<em>stages</em>) servent à fabriquer ; seul le dernier est livré. On n'en copie que le résultat, avec <code>COPY --from</code>.</p>
+  <div class="diagram">
+    <div class="stages">
+      <div class="stage build">
+        <h4>Stage <code>build</code> — <code>golang:1.27.5-trixie</code></h4>
+        <div class="size">≈ 1,34 Go</div>
+        <ul>
+          <li class="drop">compilateur Go, outils</li>
+          <li class="drop">code source, <code>go.sum</code></li>
+          <li class="drop">cache des modules</li>
+          <li class="drop">shell, gestionnaire de paquets</li>
+          <li><strong>/out/collector</strong> (binaire statique)</li>
+        </ul>
+      </div>
+      <div class="arrow">COPY --from=build<br>/out/collector</div>
+      <div class="stage final">
+        <h4>Image livrée — <code>distroless/static:nonroot</code></h4>
+        <div class="size">19,9 Mo</div>
+        <ul>
+          <li>base de 6,65 Mo : certificats, fuseaux horaires, <code>/etc/passwd</code></li>
+          <li><strong>/collector</strong></li>
+          <li>ni shell, ni libc, ni gestionnaire de paquets</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <p class="caption">Figure 3 — Tailles mesurées sur les images du projet : plus de 98 % de l'étage de build ne part jamais en production.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Deux étages (collector-go)</div>
+<pre><code>FROM golang:1.27.5-trixie@sha256:… AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download &amp;&amp; go mod verify
+COPY cmd ./cmd
+COPY internal ./internal
+RUN CGO_ENABLED=0 go build -trimpath \
+    -ldflags="-s -w" -o /out/collector ./cmd/collector
+
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:…
+COPY --from=build /out/collector /collector
+USER 65532:65532
+ENTRYPOINT ["/collector"]</code></pre>
+      <div class="ft">L'image livrée ne contient que le binaire. Un attaquant qui y entre n'a pas de shell.</div></div>
+    <div class="ex bad"><div class="hd">❌ Un seul étage</div>
+<pre><code>FROM golang:latest
+WORKDIR /src
+COPY . .
+RUN go build -o /collector ./cmd/collector
+CMD /collector</code></pre>
+      <div class="ft">Plus d'un gigaoctet en production, compilateur et sources compris ; base non épinglée ; root ; forme <em>shell</em> du <code>CMD</code> (leçon 8).</div></div>
+  </div>
+  <h3>Trois usages avancés</h3>
+  <table>
+    <thead><tr><th>Usage</th><th>Exemple</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>Étage « outil » emprunté à une autre image</td><td><code>FROM ghcr.io/astral-sh/uv:0.13.15@sha256:… AS uv</code> puis <code>COPY --from=uv /uv /usr/local/bin/uv</code></td><td>L'outil sert au build et n'arrive jamais dans l'image finale (API).</td></tr>
+      <tr><td>Copier un environnement prêt</td><td><code>COPY --from=build /opt/venv /opt/venv</code></td><td>Pour Python : le <em>virtualenv</em> est construit avec les outils ; l'image finale n'a ni uv ni cache.</td></tr>
+      <tr><td>Construire un étage précis</td><td><code>docker build --target build .</code></td><td>Lancer les tests dans l'étage de build, sans fabriquer l'image finale.</td></tr>
+    </tbody>
+  </table>
+  <div class="box piege"><strong>Piège</strong>
+    <code>COPY --from=build / /</code> ou <code>COPY --from=build /src /src</code> : on recopie tout l'étage de build et le multi-stage ne sert plus à rien. Copier <strong>un fichier ou un dossier précis</strong>.</div>
+</section>
+
+<section id="epingler">
+  <h2>3. Épingler l'image de base par digest</h2>
+  <p class="lead">Un tag (<code>3.12</code>, <code>latest</code>) est une étiquette qu'on peut déplacer ; un digest (<code>@sha256:…</code>) est l'empreinte du contenu : il ne peut pas changer.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Version exacte et digest (API)</div>
+<pre class="wrap"><code>FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016</code></pre>
+      <div class="ft">Mêmes octets à chaque build. Une mise à jour est une Pull Request relue, qui change le digest.</div></div>
+    <div class="ex bad"><div class="hd">❌ Tag mobile</div>
+<pre><code>FROM python:latest
+FROM python:3</code></pre>
+      <div class="ft">Le build de demain n'utilise pas la même base qu'aujourd'hui ; un tag détourné dans le registre passe inaperçu.</div></div>
+  </div>
+  <div class="box retenir"><strong>À retenir</strong>
+    Épingler n'est pas « ne plus mettre à jour » : c'est mettre à jour <strong>volontairement</strong>. Le même principe vaut pour les images livrées : le projet les référence par digest dans les overlays Kubernetes (ADR-24).</div>
+</section>
+
+<section id="minimale">
+  <h2>4. Une base minimale</h2>
+  <p class="lead">Chaque paquet présent est une CVE possible et un outil offert à l'attaquant (<code>curl</code>, <code>sh</code>, <code>apt</code>). Moins il y en a, moins il y a à corriger et à exploiter.</p>
+  <div class="diagram">
+    <div class="bars">
+      <div><code>golang:1.27.5-trixie</code></div><div class="bar big" style="width:100%"></div><div>1,34 Go</div>
+      <div><code>python:3.12-slim-trixie</code></div><div class="bar mid" style="width:13.4%"></div><div>179 Mo</div>
+      <div><code>secureshop-collector</code></div><div class="bar small" style="width:1.5%"></div><div>19,9 Mo</div>
+      <div><code>distroless/static</code></div><div class="bar small" style="width:0.5%"></div><div>6,65 Mo</div>
+    </div>
+  </div>
+  <p class="caption">Figure 4 — Tailles mesurées. Sur <code>secureshop-collector</code>, Trivy ne trouve <strong>aucune</strong> vulnérabilité ; sur l'API (base Debian slim, 286 Mo), aucune critique, et des hautes toutes dans les paquets Debian.</p>
+  <table>
+    <thead><tr><th>Base</th><th>Shell</th><th>Gestionnaire de paquets</th><th>Pour qui</th></tr></thead>
+    <tbody>
+      <tr><td><code>distroless/static</code></td><td>non</td><td>non</td><td>Binaire statique (Go, Rust) : le collector</td></tr>
+      <tr><td><code>distroless/python3</code>, <code>distroless/cc</code></td><td>non</td><td>non</td><td>Langage interprété ou binaire lié à la libc</td></tr>
+      <tr><td><code>*-slim</code> (Debian)</td><td>oui</td><td>oui ; retirer ce qui ne sert pas (l'API désinstalle <code>pip</code>)</td><td>Quand des bibliothèques natives sont nécessaires : l'API (psycopg, argon2)</td></tr>
+      <tr><td>image complète (<code>python:3.12</code>, <code>ubuntu</code>)</td><td>oui</td><td>oui</td><td>Étage de build seulement, jamais en production</td></tr>
+    </tbody>
+  </table>
+  <div class="box piege"><strong>Piège</strong>
+    « Sans shell, je ne peux plus déboguer. » Si : <code>kubectl debug</code> attache un conteneur éphémère avec ses propres outils, le temps du diagnostic. L'image de production, elle, reste vide.</div>
+</section>
+
+<section id="nonroot">
+  <h2>5. Un utilisateur non root, numérique</h2>
+  <p class="lead">Par défaut, un conteneur tourne en <strong>root</strong> (UID 0), le même UID que le root de l'hôte. Une évasion du conteneur, ou un volume monté, donne alors les droits de root.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ UID fixe, sans shell ni répertoire personnel (API)</div>
+<pre><code>RUN groupadd --system --gid 10001 api \
+ &amp;&amp; useradd --system --uid 10001 --gid api \
+    --no-create-home --shell /usr/sbin/nologin api
+COPY app ./app      # propriété de root : lecture seule pour api
+USER 10001:10001</code></pre>
+      <div class="ft">Un UID <strong>numérique</strong> : Kubernetes peut vérifier <code>runAsNonRoot</code>. Le code appartient à root : le processus ne peut pas le modifier.</div></div>
+    <div class="ex bad"><div class="hd">❌ Root, ou un nom seulement</div>
+<pre><code># aucun USER : root
+USER app              # un nom : Kubernetes ne peut pas
+                      # prouver que ce n'est pas l'UID 0
+RUN chmod -R 777 /app # tout le monde écrit partout</code></pre>
+      <div class="ft">Avec <code>USER app</code>, <code>runAsNonRoot: true</code> refuse le pod (« image has non-numeric user »).</div></div>
+  </div>
+</section>
+
+<section id="secrets">
+  <h2>6. Les secrets : jamais dans une couche</h2>
+  <p class="lead">Une couche est une archive. Qui a l'image a toutes ses couches (<code>docker save</code>) et son historique (<code>docker history</code>) : un secret supprimé plus haut est toujours là, plus bas.</p>
+  <div class="diagram">
+    <div class="stack">
+      <div class="layer base">FROM … <span>couche 1</span></div>
+      <div class="layer leak">COPY .env /app/.env <span>secret écrit ici, pour toujours</span></div>
+      <div class="layer">RUN rm /app/.env <span>masque, n'efface pas</span></div>
+    </div>
+  </div>
+  <p class="caption">Figure 5 — <code>rm</code> dans une couche suivante cache le fichier dans le conteneur, mais pas dans l'image.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Build : secret monté par BuildKit · exécution : secret injecté</div>
+<pre><code># le fichier n'existe que pendant ce RUN, jamais dans une couche
+RUN --mount=type=secret,id=netrc,target=/root/.netrc \
+    pip install -r requirements.txt
+
+docker build --secret id=netrc,src=$HOME/.netrc .
+
+# à l'exécution : variable lue dans un Secret Kubernetes
+#   SECURESHOP_JWT_SECRET  (K8S-002, jamais dans l'image)</code></pre>
+      <div class="ft">L'image du projet ne contient aucun secret : la clé JWT et l'URL de la base arrivent au démarrage.</div></div>
+    <div class="ex bad"><div class="hd">❌ Trois fuites classiques (valeurs factices)</div>
+<pre><code>ENV DB_PASSWORD=exemple-factice   # visible : docker inspect
+ARG GIT_TOKEN
+RUN git clone https://$GIT_TOKEN@example.com/depot.git
+                                  # valeur dans docker history
+COPY .env .
+RUN rm .env                       # toujours dans la couche</code></pre>
+      <div class="ft">gitleaks cherche ces valeurs dans le dépôt, et Trivy peut chercher des secrets dans l'image.</div></div>
+  </div>
+</section>
+
+<section id="dockerignore">
+  <h2>7. Le .dockerignore : liste blanche</h2>
+  <p class="lead">Le <em>contexte de build</em> est tout ce que le client envoie au moteur. Ce qui n'y est pas ne peut pas finir dans l'image par erreur.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Tout exclure, puis réautoriser (API)</div>
+<pre><code>*
+!pyproject.toml
+!uv.lock
+!.python-version
+!alembic.ini
+!app/
+!migrations/
+**/__pycache__</code></pre>
+      <div class="ft">Un <code>.env</code> ou un <code>.coverage</code> oublié demain reste dehors, sans y penser.</div></div>
+    <div class="ex bad"><div class="hd">❌ Liste noire</div>
+<pre><code>.git
+node_modules
+*.log</code></pre>
+      <div class="ft">Tout ce qui n'est pas listé entre : le prochain fichier sensible n'y sera pas.</div></div>
+  </div>
+</section>
+
+<section id="pid1">
+  <h2>8. Le processus principal (PID 1)</h2>
+  <p class="lead">À l'arrêt, Docker et Kubernetes envoient <code>SIGTERM</code> au PID 1, puis <code>SIGKILL</code> après un délai (10 s pour <code>docker stop</code>, 30 s par défaut pour Kubernetes). Le PID 1 doit être <strong>l'application</strong>.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Forme exec, en tableau JSON (API)</div>
+<pre><code>ENTRYPOINT ["uvicorn", "app.main:app", "--no-server-header"]
+CMD ["--host", "0.0.0.0", "--port", "8000"]</code></pre>
+      <div class="ft">uvicorn reçoit <code>SIGTERM</code> : il termine les requêtes en cours, et l'API vide sa file d'événements (APP-005, 2 s au plus).</div></div>
+    <div class="ex bad"><div class="hd">❌ Forme shell</div>
+<pre><code>CMD uvicorn app.main:app --port 8000
+# devient : /bin/sh -c "uvicorn …"</code></pre>
+      <div class="ft">Le PID 1 est <code>sh</code>, qui ne transmet pas le signal : l'application est tuée net à la fin du délai. Et l'image doit contenir un shell.</div></div>
+  </div>
+</section>
+
+<section id="scan">
+  <h2>9. Scanner et prouver</h2>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>Hadolint</b><small>le Dockerfile :<br>bonnes pratiques</small></div>
+      <div class="arrow">puis</div>
+      <div class="node"><b>docker build</b><small>image locale</small></div>
+      <div class="arrow">puis</div>
+      <div class="node bad"><b>Trivy image</b><small>une CVE critique<br>= build en échec</small></div>
+      <div class="arrow">puis</div>
+      <div class="node ok"><b>Test de fumée</b><small>lancement durci : UID ≠ 0,<br>lecture seule, sans capacité</small></div>
+      <div class="arrow">sur main</div>
+      <div class="node"><b>ECR</b><small>tag = SHA du commit,<br>immuable, scan à l'envoi</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 6 — La chaîne du job <code>images</code> de la CI (APP-006, CI-002), avec l'envoi sur ECR prévu par CI-003. Un canari prouve à chaque run que le blocage de Trivy fonctionne.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Politique bloquante, dans un fichier</div>
+<pre><code># security/trivy-image.yaml
+severity:
+  - CRITICAL
+exit-code: 1</code></pre>
+      <div class="ft">Une seule source de vérité, lue par la CI et par le canari.</div></div>
+    <div class="ex bad"><div class="hd">❌ Scan décoratif</div>
+<pre><code>trivy image monimage || true</code></pre>
+      <div class="ft">Le rapport existe, personne ne le lit, rien ne bloque.</div></div>
+  </div>
+  <p>Pour aller plus loin, hors périmètre du projet : un <strong>SBOM</strong> (la liste des composants, <code>trivy image --format cyclonedx</code>) et la <strong>signature</strong> des images (cosign), vérifiée avant le déploiement.</p>
+</section>
+
+<section id="isolation">
+  <h2>10. Ce qui isole un conteneur</h2>
+  <div class="diagram">
+    <div class="onion">
+      <div class="ring k"><div class="lbl">Noyau Linux de l'hôte <span>partagé par tous les conteneurs</span></div>
+        <div class="ring n"><div class="lbl">namespaces et cgroups <span>ce qu'il voit (PID, réseau, fichiers) · ce qu'il consomme (CPU, mémoire)</span></div>
+          <div class="ring s"><div class="lbl">AppArmor ou SELinux, et seccomp <span>fichiers permis · appels système permis</span></div>
+            <div class="ring c"><div class="lbl">capabilities et utilisateur <span>les morceaux de root conservés · l'UID</span></div>
+              <div class="core">processus de l'application</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="caption">Figure 7 — Des couches d'isolation, toutes fournies par le noyau. Chaque option de la leçon 11 en resserre une.</p>
+  <table>
+    <thead><tr><th>Mécanisme</th><th>Par défaut dans Docker</th><th>Durci</th></tr></thead>
+    <tbody>
+      <tr><td>Capabilities</td><td>14 conservées (<code>CHOWN</code>, <code>SETUID</code>, <code>NET_RAW</code>…)</td><td>aucune : <code>--cap-drop ALL</code></td></tr>
+      <tr><td>Escalade (setuid, <code>sudo</code>)</td><td>possible</td><td>impossible : <code>--security-opt no-new-privileges</code></td></tr>
+      <tr><td>seccomp</td><td>profil par défaut (plusieurs dizaines d'appels système bloqués)</td><td>garder le profil ; ne jamais le désactiver</td></tr>
+      <tr><td>Système de fichiers</td><td>inscriptible</td><td>lecture seule : <code>--read-only</code></td></tr>
+      <tr><td>Ressources</td><td>illimitées</td><td><code>--memory</code>, <code>--cpus</code>, <code>--pids-limit</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="runtime">
+  <h2>11. Les options d'exécution</h2>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Lancement durci (d'après tests/images/smoke.sh)</div>
+<pre><code>docker run -d \
+  --read-only \
+  --cap-drop ALL \
+  --security-opt no-new-privileges \
+  --memory 256m --cpus 0.5 --pids-limit 100 \
+  -p 127.0.0.1:8000:8000 \
+  -e SECURESHOP_JWT_SECRET \
+  secureshop-api@sha256:…</code></pre>
+      <div class="ft">Les deux images du projet tournent ainsi dans le test de fumée : rien n'écrit sur le disque, aucun morceau de root, port ouvert à la machine seulement. Les limites de ressources sont ajoutées ici pour l'exemple.</div></div>
+    <div class="ex bad"><div class="hd">❌ Les options qui annulent tout</div>
+<pre><code>docker run --privileged …          # toutes les capacités,
+                                   # tous les périphériques
+-v /var/run/docker.sock:/var/run/docker.sock
+                                   # = root sur l'hôte
+-v /:/host                         # le disque de l'hôte
+--security-opt seccomp=unconfined  # plus de filtre
+-p 8000:8000                       # ouvert à tout le réseau</code></pre>
+      <div class="ft">Qui contrôle le socket Docker lance un conteneur privilégié et prend l'hôte. <code>-p 8000:8000</code> écoute sur 0.0.0.0, et les règles iptables de Docker passent devant le pare-feu de l'hôte (ufw).</div></div>
+  </div>
+  <div class="box retenir"><strong>À retenir</strong>
+    Écouter sur un port supérieur à 1024 (8000, 8081, 9000) évite d'avoir besoin de la capability <code>NET_BIND_SERVICE</code> : <code>--cap-drop ALL</code> passe sans exception.</div>
+</section>
+
+<section id="k8s">
+  <h2>12. La même chose dans Kubernetes</h2>
+  <p class="lead">Dans le cluster k3s (K8S-001), ces options deviennent le <code>securityContext</code> du pod ; le profil Pod Security « restricted » et les politiques Kyverno refusent un pod qui ne les a pas.</p>
+  <table>
+    <thead><tr><th><code>docker run</code></th><th><code>securityContext</code></th></tr></thead>
+    <tbody>
+      <tr><td><code>--user 10001:10001</code></td><td><code>runAsNonRoot: true</code>, <code>runAsUser: 10001</code></td></tr>
+      <tr><td><code>--read-only</code></td><td><code>readOnlyRootFilesystem: true</code></td></tr>
+      <tr><td><code>--cap-drop ALL</code></td><td><code>capabilities: { drop: ["ALL"] }</code></td></tr>
+      <tr><td><code>--security-opt no-new-privileges</code></td><td><code>allowPrivilegeEscalation: false</code></td></tr>
+      <tr><td>profil seccomp par défaut</td><td><code>seccompProfile: { type: RuntimeDefault }</code></td></tr>
+      <tr><td><code>--memory</code>, <code>--cpus</code></td><td><code>resources.limits</code></td></tr>
+      <tr><td>pas de jeton d'API inutile</td><td><code>automountServiceAccountToken: false</code></td></tr>
+    </tbody>
+  </table>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Pod durci</div>
+<pre><code>automountServiceAccountToken: false
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  seccompProfile: { type: RuntimeDefault }
+containers:
+  - name: api
+    image: …/secureshop-api@sha256:…
+    securityContext:
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities: { drop: ["ALL"] }</code></pre>
+      <div class="ft">Image par digest, rien d'inscriptible, aucune capacité.</div></div>
+    <div class="ex bad"><div class="hd">❌ Pod refusé par la politique « restricted »</div>
+<pre><code>containers:
+  - name: api
+    image: secureshop-api:latest
+    securityContext:
+      privileged: true
+    volumeMounts:
+      - { name: host, mountPath: /host }
+volumes:
+  - { name: host, hostPath: { path: / } }</code></pre>
+      <div class="ft">Tag mobile, conteneur privilégié, disque de l'hôte monté.</div></div>
+  </div>
+</section>
+
+<section id="checklist">
+  <h2>Check-list</h2>
+  <table>
+    <thead><tr><th>#</th><th>Règle</th><th>Contrôle</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Multi-stage : outils de build absents de l'image finale</td><td>taille de l'image, <code>docker history</code></td></tr>
+      <tr><td>2</td><td>Bases épinglées par digest, jamais <code>latest</code></td><td>Hadolint (DL3007), revue</td></tr>
+      <tr><td>3</td><td>Base minimale (distroless, sinon slim) ; outils inutiles retirés</td><td>Trivy : 0 CVE critique</td></tr>
+      <tr><td>4</td><td><code>USER</code> numérique, différent de 0 ; code en lecture seule</td><td>test de fumée : UID mesuré</td></tr>
+      <tr><td>5</td><td>Aucun secret dans <code>ENV</code>, <code>ARG</code> ou une couche</td><td>gitleaks, <code>docker history</code></td></tr>
+      <tr><td>6</td><td><code>.dockerignore</code> en liste blanche</td><td>revue</td></tr>
+      <tr><td>7</td><td><code>ENTRYPOINT</code> et <code>CMD</code> en forme exec</td><td>Hadolint (DL3025)</td></tr>
+      <tr><td>8</td><td>Lancement : <code>--read-only</code>, <code>--cap-drop ALL</code>, <code>no-new-privileges</code>, limites</td><td>test de fumée, Kyverno</td></tr>
+      <tr><td>9</td><td>Jamais <code>--privileged</code>, ni socket Docker, ni <code>hostPath</code></td><td>Kyverno, Checkov</td></tr>
+      <tr><td>10</td><td>Ports liés à 127.0.0.1 en local, et supérieurs à 1024</td><td>revue</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="quiz">
+  <h2>Teste-toi</h2>
+  <details><summary>1. J'ai fait <code>COPY id_rsa .</code> puis <code>RUN rm id_rsa</code>. La clé est-elle dans l'image ?</summary>
+    <p>Oui, dans la couche du <code>COPY</code>. La clé est compromise : la révoquer, puis utiliser <code>RUN --mount=type=secret</code> ou <code>RUN --mount=type=ssh</code>.</p></details>
+  <details><summary>2. Pourquoi l'API utilise-t-elle une base <code>slim</code> et pas <code>distroless/static</code> comme le collector ?</summary>
+    <p>Python est interprété, et des dépendances (psycopg, argon2) utilisent des bibliothèques natives liées à la libc. <code>static</code> ne contient ni interpréteur ni libc : il ne convient qu'aux binaires statiques.</p></details>
+  <details><summary>3. Mon pod est refusé : « image has non-numeric user ». Pourquoi ?</summary>
+    <p><code>runAsNonRoot: true</code> exige un UID vérifiable. Avec <code>USER app</code>, Kubernetes ne peut pas savoir si <code>app</code> vaut 0. Écrire <code>USER 10001:10001</code>.</p></details>
+  <details><summary>4. Mon conteneur met toujours 10 s à s'arrêter. Pourquoi ?</summary>
+    <p>Forme shell du <code>CMD</code> : le PID 1 est <code>sh</code>, qui ne transmet pas <code>SIGTERM</code>. Docker attend 10 s puis envoie <code>SIGKILL</code>. Passer en forme exec.</p></details>
+  <details><summary>5. Un outil de supervision demande <code>-v /var/run/docker.sock:/var/run/docker.sock</code>. Quel risque ?</summary>
+    <p>Ce socket pilote le moteur Docker, qui tourne en root : le conteneur peut lancer un conteneur privilégié qui monte <code>/</code>. C'est l'équivalent de root sur l'hôte.</p></details>
+</section>
+
+<footer>
+  Cours Docker avancé · Version 1.0 · 15/12/2026 · Exemples tirés de <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code>, des <code>.dockerignore</code>,
+  de <code>tests/images/smoke.sh</code> et de <code>security/trivy-image.yaml</code> ; tailles mesurées sur les images locales du projet. Voir aussi le <a href="../plans/APP-006-plan.html">plan d'APP-006</a>.
+</footer>
+</main>
+</div>
+</body>
+</html>
