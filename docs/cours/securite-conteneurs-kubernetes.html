@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sécurité des conteneurs et de Kubernetes : de zéro à expert</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#1c2330; --muted:#5b6678; --card:#f5f7fa; --line:#dde3ea;
+    --accent:#2563eb; --accent-soft:#e8effd; --ok:#15803d; --ok-soft:#e7f6ec;
+    --warn:#b45309; --warn-soft:#fdf3e4; --bad:#b91c1c; --bad-soft:#fdecec;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f141b; --fg:#e6ebf2; --muted:#9aa6b8; --card:#171e28; --line:#2a3441;
+      --accent:#60a5fa; --accent-soft:#16233a; --ok:#4ade80; --ok-soft:#12261a;
+      --warn:#fbbf24; --warn-soft:#2a2112; --bad:#f87171; --bad-soft:#2c1616;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .layout{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}
+  nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:24px 18px;border-right:1px solid var(--line);background:var(--card)}
+  nav h1{font-size:1.05rem;margin:0 0 4px}
+  nav p{margin:0 0 18px;color:var(--muted);font-size:.85rem}
+  nav a{display:block;padding:4px 10px;margin:1px 0;border-radius:6px;color:var(--fg);text-decoration:none;font-size:.88rem}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  nav .grp{margin:14px 0 4px;padding-left:10px;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+  main{padding:40px clamp(18px,4vw,56px);max-width:1140px}
+  header.hero{margin-bottom:28px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+  header.hero h1{font-size:2rem;margin:0 0 8px}
+  header.hero p{margin:0 0 8px;color:var(--muted);max-width:80ch}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .badge{font-size:.78rem;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);border:1px solid var(--line)}
+  section{margin:46px 0;scroll-margin-top:16px}
+  h2{font-size:1.45rem;margin:0 0 6px}
+  h3{font-size:1.08rem;margin:26px 0 8px;scroll-margin-top:16px}
+  p{max-width:82ch}
+  p.lead{color:var(--muted);margin:0 0 14px}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.9rem}
+  th,td{padding:7px 11px;border:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:var(--card);font-weight:600}
+  td.bad{color:var(--bad);font-weight:600} td.good{color:var(--ok);font-weight:600} td.warn{color:var(--warn);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;background:var(--card);padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
+  pre{margin:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  pre code{background:none;border:0;padding:0;font-size:inherit}
+  .box{border-left:4px solid var(--accent);background:var(--accent-soft);padding:10px 16px;border-radius:0 8px 8px 0;margin:16px 0}
+  .box > strong:first-child{display:block;margin-bottom:2px}
+  .box.retenir{border-color:var(--ok);background:var(--ok-soft)}
+  .box.piege{border-color:var(--bad);background:var(--bad-soft)}
+
+  .vs{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px;margin:14px 0}
+  .ex{border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+  .ex .hd{padding:7px 12px;font-weight:600;font-size:.9rem}
+  .ex.good .hd{background:var(--ok-soft);color:var(--ok);border-bottom:2px solid var(--ok)}
+  .ex.bad .hd{background:var(--bad-soft);color:var(--bad);border-bottom:2px solid var(--bad)}
+  .ex pre{border:0;border-radius:0;flex:1}
+  .ex .ft{padding:7px 12px;font-size:.85rem;color:var(--muted);border-top:1px solid var(--line)}
+
+  .diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:14px 0 6px;overflow:auto}
+  .caption{font-size:.85rem;color:var(--muted);margin:0 0 16px;text-align:center;max-width:none}
+  .flow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
+  .node{background:var(--bg);border:2px solid var(--accent);border-radius:10px;padding:9px 13px;min-width:120px;text-align:center}
+  .node b{display:block}
+  .node small{color:var(--muted);font-size:.78rem}
+  .node.ok{border-color:var(--ok)} .node.bad{border-color:var(--bad)} .node.warn{border-color:var(--warn)} .node.dim{border-style:dashed;border-color:var(--line)}
+  .arrow{color:var(--muted);font-size:.78rem;text-align:center;white-space:nowrap}
+  .arrow::after{content:"→";display:block;font-size:1.5rem;line-height:1;color:var(--accent)}
+  .arrow.atk::after{color:var(--bad)}
+  .row-label{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:center;margin:12px 0 6px}
+
+  .cluster{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px}
+  .cluster.rev{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+  .zone{border:2px solid var(--line);border-radius:12px;padding:12px;background:var(--bg)}
+  .zone > .zt{font-weight:700;font-size:.9rem;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .zone > .zt span{font-weight:400;color:var(--muted);font-size:.78rem}
+  .zone.cp{border-color:var(--accent)} .zone.wk{border-color:var(--ok)} .zone.out{border-color:var(--warn)} .zone.red{border-color:var(--bad);background:var(--bad-soft)} .zone.green{border-color:var(--ok);background:var(--ok-soft)}
+  .comp{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+  .comp .node{min-width:0;padding:7px 8px}
+  .stack{margin-top:6px}
+  .pods{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .pod{border:1.5px dashed var(--ok);border-radius:8px;padding:5px 9px;font-size:.8rem;background:var(--ok-soft)}
+  .pod.bad{border-color:var(--bad);background:var(--bad-soft)}
+  .zone p.note{font-size:.85rem;margin:8px 0 0}
+  .tags{margin-top:8px}
+  .risk{display:inline-block;font-size:.72rem;padding:0 7px;border-radius:999px;background:var(--bad);color:#fff;margin:2px 2px 0 0}
+  .fixd{display:inline-block;font-size:.72rem;padding:0 7px;border-radius:999px;background:var(--ok);color:#fff;margin:2px 2px 0 0}
+
+  .onion{max-width:660px;margin:0 auto}
+  .ring{border:2px solid var(--line);border-radius:12px;padding:10px 12px 12px;margin-top:6px;background:var(--bg)}
+  .ring > .lbl{font-size:.84rem;font-weight:600;margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .ring > .lbl span{font-weight:400;color:var(--muted)}
+  .ring.c1{border-color:var(--warn)} .ring.c2{border-color:var(--accent)} .ring.c3{border-color:var(--bad)} .ring.c4{border-color:var(--ok)}
+  .core{border-radius:8px;padding:8px;text-align:center;background:var(--ok-soft);font-weight:600;font-size:.9rem}
+
+  .cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin:14px 0}
+  .case{border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;background:var(--bg)}
+  .case .ch{padding:9px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+  .case .ch b{display:block;font-size:1rem}
+  .case .ch small{color:var(--muted);font-size:.8rem}
+  .case dl{margin:0;padding:10px 14px;font-size:.88rem;flex:1}
+  .case dt{font-weight:600;margin-top:6px;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .case dt:first-child{margin-top:0}
+  .case dd{margin:2px 0 0}
+  .case dt.fix{color:var(--ok)} .case dt.bad{color:var(--bad)}
+  .case .src{padding:7px 14px;font-size:.78rem;border-top:1px solid var(--line);color:var(--muted)}
+
+  .timeline{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+  .step{border-top:4px solid var(--accent);background:var(--bg);border-radius:8px;padding:8px 10px;font-size:.82rem;border-left:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .step b{display:block;font-size:.88rem}
+  .step small{color:var(--muted)}
+  .step.s0{border-top-color:var(--bad)} .step.s5{border-top-color:var(--ok)}
+  .levels{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;align-items:end}
+  .lv{border-radius:10px 10px 0 0;padding:10px;color:#fff;font-size:.82rem}
+  .lv b{display:block;font-size:.95rem}
+  .lv code{background:rgba(255,255,255,.18);border-color:transparent;color:#fff}
+  .lv1{background:#64748b;min-height:110px} .lv2{background:#3b82f6;min-height:150px} .lv3{background:#2563eb;min-height:190px} .lv4{background:#7c3aed;min-height:230px} .lv5{background:#15803d;min-height:270px}
+
+  details{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0;background:var(--card)}
+  summary{cursor:pointer;font-weight:600}
+  details p{margin:8px 0 2px}
+  .tag{display:inline-block;font-size:.74rem;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;font-weight:400}
+  .tag.ok{color:var(--ok)} .tag.bad{color:var(--bad)} .tag.warn{color:var(--warn)}
+  footer{margin:56px 0 20px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:14px}
+  footer a,main a{color:var(--accent)}
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+    .cluster{grid-template-columns:1fr}
+    .timeline,.levels{grid-template-columns:1fr 1fr}
+  }
+  @media print{ nav{display:none} .layout{display:block} .diagram,.ex,.case{break-inside:avoid} }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav aria-label="Sommaire">
+  <h1>Conteneurs et Kubernetes</h1>
+  <p>Sécurité, de zéro à expert</p>
+  <div class="grp">Partie A — Les fondations</div>
+  <a href="#carte">0. La carte</a>
+  <a href="#conteneur">1. Un conteneur, c'est un processus</a>
+  <a href="#architecture">2. Kubernetes en un schéma</a>
+  <a href="#requete">3. Le chemin d'une requête</a>
+  <a href="#menaces">4. Le modèle de menace</a>
+  <div class="grp">Partie B — L'image</div>
+  <a href="#image">5. Construire une image saine</a>
+  <a href="#supply">6. La chaîne d'approvisionnement</a>
+  <div class="grp">Partie C — Le conteneur</div>
+  <a href="#runtime">7. Isoler le processus</a>
+  <a href="#evasion">8. Les portes de sortie</a>
+  <div class="grp">Partie D — Le cluster</div>
+  <a href="#rbac">9. Identités et RBAC</a>
+  <a href="#pss">10. Pod Security</a>
+  <a href="#admission">11. Politiques d'admission</a>
+  <a href="#reseau">12. Le réseau</a>
+  <a href="#secrets">13. Les secrets</a>
+  <a href="#noeuds">14. Nœuds et plan de contrôle</a>
+  <div class="grp">Partie E — Détecter et répondre</div>
+  <a href="#detection">15. Journaux et détection</a>
+  <a href="#reponse">16. Répondre à un incident</a>
+  <a href="#incidents">17. Incidents réels</a>
+  <div class="grp">Partie F — Expert</div>
+  <a href="#roadmap">18. La feuille de route</a>
+  <div class="grp">Partie G — Sur le terrain</div>
+  <a href="#mission">19. Mission DevSecOps</a>
+  <a href="#mission-avant">19.4 Avant</a>
+  <a href="#mission-problemes">19.7 Problèmes rencontrés</a>
+  <a href="#mission-apres">19.8 Après</a>
+  <div class="grp">Pour finir</div>
+  <a href="#checklist">Check-list</a>
+  <a href="#quiz">Teste-toi</a>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>Sécurité des conteneurs et de Kubernetes : de zéro à expert</h1>
+  <p>Un cours complet, sans prérequis Kubernetes. Pour chaque notion : un schéma, le <strong>chemin</strong> (d'une requête ou d'une attaque), un <strong>exemple</strong> <span class="tag ok">✅ à faire</span> et un <strong>contre-exemple</strong> <span class="tag bad">❌ à éviter</span>. La dernière partie suit un consultant pendant une mission DevSecOps de douze semaines, avant et après.</p>
+  <p>Les sorties de commandes marquées <span class="tag warn">mesuré</span> ont été obtenues le 15/12/2026 sur un cluster local jetable (k3s v1.34.13 dans Docker), avec des secrets factices ; elles sont parfois abrégées par « … ». Les incidents réels citent leurs sources publiques.</p>
+  <div class="badges">
+    <span class="badge">namespaces · cgroups</span><span class="badge">seccomp · AppArmor</span><span class="badge">RBAC</span><span class="badge">Pod Security</span>
+    <span class="badge">admission · CEL</span><span class="badge">NetworkPolicy</span><span class="badge">secrets · etcd</span><span class="badge">supply chain</span>
+    <span class="badge">audit · Falco</span><span class="badge">incidents réels</span><span class="badge">mission avant / après</span>
+  </div>
+</header>
+
+<!-- ===================================================== PARTIE A -->
+<section id="carte">
+  <h2>0. La carte : du code au pod, et où l'on attaque</h2>
+  <p class="lead">Une application conteneurisée traverse une chaîne d'étapes. Chacune est une cible, et chacune a sa défense. Tout le cours suit cette chaîne, de gauche à droite.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>Code</b><small>dépôt Git,<br>dépendances</small></div>
+      <div class="arrow">build</div>
+      <div class="node"><b>Image</b><small>couches,<br>base, paquets</small></div>
+      <div class="arrow">push</div>
+      <div class="node"><b>Registre</b><small>stockage,<br>signature</small></div>
+      <div class="arrow">deploy</div>
+      <div class="node"><b>API Kubernetes</b><small>identité, RBAC,<br>admission</small></div>
+      <div class="arrow">schedule</div>
+      <div class="node"><b>Nœud</b><small>kubelet,<br>runtime, noyau</small></div>
+      <div class="arrow">run</div>
+      <div class="node ok"><b>Pod</b><small>processus isolé,<br>réseau, secrets</small></div>
+    </div>
+    <div class="row-label">ce que vise l'attaquant</div>
+    <div class="flow">
+      <div class="node bad"><b>Dépendance piégée</b><small>paquet compromis</small></div>
+      <div class="node bad"><b>CVE, secret oublié</b><small>dans une couche</small></div>
+      <div class="node bad"><b>Image remplacée</b><small><code>latest</code> réécrit</small></div>
+      <div class="node bad"><b>Accès anonyme</b><small>RBAC trop large</small></div>
+      <div class="node bad"><b>kubelet ouvert</b><small>évasion du conteneur</small></div>
+      <div class="node bad"><b>Faille applicative</b><small>jeton, métadonnées cloud</small></div>
+    </div>
+    <div class="row-label">la défense</div>
+    <div class="flow">
+      <div class="node ok"><b>Revue, verrous</b><small>lockfiles, SCA</small></div>
+      <div class="node ok"><b>Base minimale</b><small>scan, non-root</small></div>
+      <div class="node ok"><b>Digest, signature</b><small>tags immuables</small></div>
+      <div class="node ok"><b>Moindre privilège</b><small>Pod Security, CEL</small></div>
+      <div class="node ok"><b>CIS, correctifs</b><small>seccomp, AppArmor</small></div>
+      <div class="node ok"><b>NetworkPolicy</b><small>pas de jeton inutile</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 0 — Trois lignes : les étapes, ce qu'un attaquant y cherche, ce qui l'en empêche. Une seule étape non protégée suffit souvent.</p>
+</section>
+
+<section id="conteneur">
+  <h2>1. Un conteneur, c'est un processus <span class="tag">niveau 0</span></h2>
+  <p class="lead">Un conteneur n'est pas une petite machine virtuelle. C'est un processus Linux ordinaire, sur le <strong>noyau de l'hôte</strong>, que le noyau isole par plusieurs mécanismes.</p>
+  <div class="diagram">
+    <div class="cluster">
+      <div class="zone out"><div class="zt">Machine virtuelle <span>un noyau par VM</span></div>
+        <div class="comp"><div class="node"><b>App A</b></div><div class="node"><b>App B</b></div></div>
+        <div class="comp stack"><div class="node"><b>Noyau invité A</b></div><div class="node"><b>Noyau invité B</b></div></div>
+        <div class="node stack"><b>Hyperviseur</b><small>frontière matérielle</small></div>
+        <div class="node stack"><b>Matériel</b></div>
+      </div>
+      <div class="zone wk"><div class="zt">Conteneurs <span>un seul noyau, partagé</span></div>
+        <div class="comp"><div class="node ok"><b>Conteneur A</b><small>processus</small></div><div class="node ok"><b>Conteneur B</b><small>processus</small></div><div class="node ok"><b>Conteneur C</b><small>processus</small></div></div>
+        <div class="node warn stack"><b>Runtime</b><small>containerd → runc : crée l'isolation, puis s'efface</small></div>
+        <div class="node bad stack"><b>Noyau Linux de l'hôte</b><small>une faille ici traverse tous les conteneurs</small></div>
+        <div class="node stack"><b>Matériel</b></div>
+      </div>
+    </div>
+  </div>
+  <p class="caption">Figure 1 — La frontière d'une VM est l'hyperviseur ; celle d'un conteneur est le noyau partagé. D'où la règle : ne jamais faire tourner du code hostile dans un simple conteneur (pour cela : gVisor, Kata Containers, ou une VM).</p>
+  <table>
+    <thead><tr><th>Mécanisme du noyau</th><th>Question à laquelle il répond</th><th>Exemple</th></tr></thead>
+    <tbody>
+      <tr><td><strong>namespaces</strong></td><td>Que voit le processus ?</td><td>ses propres PID, interfaces réseau, points de montage, nom d'hôte</td></tr>
+      <tr><td><strong>cgroups</strong></td><td>Combien peut-il consommer ?</td><td>mémoire maximale (au-delà : tué, code 137), CPU, nombre de processus</td></tr>
+      <tr><td><strong>capabilities</strong></td><td>Quels morceaux des pouvoirs de root garde-t-il ?</td><td><code>NET_BIND_SERVICE</code> (ports bas), <code>SYS_ADMIN</code> (presque tout)</td></tr>
+      <tr><td><strong>seccomp</strong></td><td>Quels appels système peut-il faire ?</td><td>refuser <code>mount</code>, <code>unshare</code>, <code>keyctl</code></td></tr>
+      <tr><td><strong>AppArmor / SELinux</strong></td><td>À quels fichiers et ressources peut-il toucher ?</td><td>interdire l'écriture dans <code>/proc/sys</code>, même à root</td></tr>
+    </tbody>
+  </table>
+  <div class="box retenir"><strong>À retenir</strong>
+    Tout le reste du cours consiste à <strong>resserrer</strong> ces mécanismes, puis à empêcher qu'on les desserre : par erreur dans un manifeste, ou par une attaque.</div>
+</section>
+
+<section id="architecture">
+  <h2>2. Kubernetes en un schéma <span class="tag">niveau 0</span></h2>
+  <p class="lead">Kubernetes maintient un <strong>état désiré</strong> : « trois copies de cette image doivent tourner ». Le plan de contrôle décide, les nœuds exécutent.</p>
+  <div class="diagram">
+    <div class="cluster">
+      <div class="zone cp"><div class="zt">Plan de contrôle <span>le cerveau</span></div>
+        <div class="comp">
+          <div class="node"><b>kube-apiserver</b><small>la seule porte d'entrée : tout passe par lui</small></div>
+          <div class="node bad"><b>etcd</b><small>la base : tout l'état, <strong>secrets compris</strong></small></div>
+          <div class="node"><b>scheduler</b><small>choisit le nœud de chaque pod</small></div>
+          <div class="node"><b>controller-manager</b><small>rapproche le réel de l'état désiré</small></div>
+        </div>
+      </div>
+      <div class="zone wk"><div class="zt">Nœuds de travail <span>les bras</span></div>
+        <div class="comp">
+          <div class="node warn"><b>kubelet</b><small>agent du nœud : lance les pods, port 10250</small></div>
+          <div class="node"><b>containerd + runc</b><small>crée les conteneurs</small></div>
+          <div class="node"><b>kube-proxy / CNI</b><small>réseau des pods et des Services</small></div>
+        </div>
+        <div class="pods"><span class="pod">pod api ×3</span><span class="pod">pod worker</span><span class="pod">pod base de données</span><span class="pod">CoreDNS</span></div>
+      </div>
+    </div>
+    <div class="flow" style="margin-top:14px">
+      <div class="node dim"><b>Humains</b><small><code>kubectl</code>, SSO</small></div>
+      <div class="node dim"><b>CI/CD</b><small>pipelines, GitOps</small></div>
+      <div class="node dim"><b>Pods</b><small>jeton de compte de service</small></div>
+      <div class="arrow">tous parlent à</div>
+      <div class="node"><b>kube-apiserver</b><small>HTTPS, port 6443</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 2 — Qui contrôle l'API contrôle le cluster ; qui lit etcd lit tous les secrets ; qui atteint un kubelet ouvert exécute des commandes dans les pods du nœud.</p>
+  <table>
+    <thead><tr><th>Objet</th><th>Ce que c'est</th><th>Pourquoi il compte pour la sécurité</th></tr></thead>
+    <tbody>
+      <tr><td><code>Pod</code></td><td>un ou plusieurs conteneurs qui partagent réseau et volumes</td><td>c'est là que se règlent utilisateur, capabilities, seccomp, volumes</td></tr>
+      <tr><td><code>Deployment</code></td><td>gère des copies identiques d'un pod</td><td>qui peut le modifier peut lancer n'importe quelle image</td></tr>
+      <tr><td><code>Namespace</code></td><td>un espace de noms logique</td><td>frontière des droits RBAC, de Pod Security, des quotas — <strong>pas</strong> une frontière réseau par défaut</td></tr>
+      <tr><td><code>ServiceAccount</code></td><td>l'identité d'un pod auprès de l'API</td><td>son jeton est monté dans le pod, et volé avec lui</td></tr>
+      <tr><td><code>Secret</code></td><td>une donnée sensible</td><td>encodée en base64, <strong>pas chiffrée</strong> par défaut (leçon 13)</td></tr>
+      <tr><td><code>Service</code>, <code>Ingress</code>, <code>Gateway</code></td><td>exposer des pods, en interne ou dehors</td><td>chaque exposition est une surface d'attaque</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="requete">
+  <h2>3. Le chemin d'une requête dans l'API <span class="tag">niveau 0</span></h2>
+  <p class="lead">Quand on lance <code>kubectl apply -f pod.yaml</code>, la requête traverse une série de contrôles avant d'exister. Chaque leçon de la partie D en durcit un.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>kubectl</b><small>requête HTTPS</small></div>
+      <div class="arrow">1</div>
+      <div class="node warn"><b>Authentification</b><small>qui es-tu ?<br>certificat, OIDC, jeton</small></div>
+      <div class="arrow">2</div>
+      <div class="node warn"><b>Autorisation</b><small>en as-tu le droit ?<br>RBAC (leçon 9)</small></div>
+      <div class="arrow">3</div>
+      <div class="node"><b>Admission mutante</b><small>compléter : valeurs<br>par défaut, sidecars</small></div>
+      <div class="arrow">4</div>
+      <div class="node warn"><b>Admission de validation</b><small>est-ce conforme ?<br>Pod Security, CEL, Kyverno</small></div>
+      <div class="arrow">5</div>
+      <div class="node bad"><b>etcd</b><small>l'objet est enregistré</small></div>
+    </div>
+    <div class="flow" style="margin-top:12px">
+      <div class="node"><b>scheduler</b><small>choisit un nœud</small></div>
+      <div class="arrow">6</div>
+      <div class="node"><b>kubelet</b><small>voit le pod qui lui<br>est attribué</small></div>
+      <div class="arrow">7</div>
+      <div class="node"><b>containerd → runc</b><small>tire l'image, crée<br>namespaces et cgroups</small></div>
+      <div class="arrow">8</div>
+      <div class="node ok"><b>Conteneur</b><small>avec l'identité, les droits<br>et le réseau décidés plus haut</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 3 — Les étapes 1, 2 et 4 sont les trois portes de sécurité de l'API. Une requête refusée à l'étape 4 n'atteint jamais etcd : rien n'est créé.</p>
+</section>
+
+<section id="menaces">
+  <h2>4. Le modèle de menace <span class="tag">niveau 0</span></h2>
+  <h3>4.1 Les 4C : quatre couches, de l'extérieur vers le code</h3>
+  <div class="diagram">
+    <div class="onion">
+      <div class="ring c1"><div class="lbl">Cloud (ou centre de données) <span>comptes, réseau, métadonnées des instances</span></div>
+        <div class="ring c2"><div class="lbl">Cluster <span>API, RBAC, admission, etcd, nœuds</span></div>
+          <div class="ring c3"><div class="lbl">Container <span>image, utilisateur, capabilities, seccomp</span></div>
+            <div class="ring c4"><div class="lbl">Code <span>failles applicatives, dépendances, secrets</span></div>
+              <div class="core">ce que l'on protège : données et service</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="caption">Figure 4 — Chaque couche s'appuie sur celle qui l'entoure : un cluster parfait sur un compte cloud compromis n'est pas sûr.</p>
+
+  <h3>4.2 Un chemin d'attaque type, et où le couper</h3>
+  <p>Presque toutes les compromissions de clusters publiées suivent une variante de ce chemin. Le connaître permet de placer une barrière à <strong>chaque</strong> marche.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node bad"><b>1. Faille applicative</b><small>RCE, SSRF, dépendance</small></div>
+      <div class="arrow atk"></div>
+      <div class="node bad"><b>2. Shell dans le pod</b><small>outils sur place ?</small></div>
+      <div class="arrow atk"></div>
+      <div class="node bad"><b>3. Vol d'identité</b><small>jeton du pod, métadonnées cloud</small></div>
+      <div class="arrow atk"></div>
+      <div class="node bad"><b>4. API Kubernetes</b><small>que permet ce jeton ?</small></div>
+      <div class="arrow atk"></div>
+      <div class="node bad"><b>5. Pod privilégié</b><small>monter le disque du nœud</small></div>
+      <div class="arrow atk"></div>
+      <div class="node bad"><b>6. Nœud, puis cluster</b><small>secrets, cloud, persistance</small></div>
+    </div>
+    <div class="row-label">la barrière à chaque marche</div>
+    <div class="flow">
+      <div class="node ok"><b>Scan, correctifs</b><small>WAF, revue</small></div>
+      <div class="node ok"><b>Image minimale</b><small>sans shell ni curl,<br>lecture seule</small></div>
+      <div class="node ok"><b>Pas de jeton monté</b><small>IMDSv2, NetworkPolicy<br>vers 169.254.169.254</small></div>
+      <div class="node ok"><b>RBAC minimal</b><small><code>can-i</code> → non</small></div>
+      <div class="node ok"><b>Pod Security</b><small><code>restricted</code> : refusé</small></div>
+      <div class="node ok"><b>Détection</b><small>audit, Falco,<br>alerte</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 5 — La défense en profondeur, concrètement : l'attaquant doit franchir toutes les marches, une seule barrière tenue l'arrête. Mais on ne sait pas d'avance laquelle tiendra : il faut les poser toutes.</p>
+  <p>Pour ranger les techniques, deux références : la <a href="https://www.microsoft.com/en-us/security/blog/2020/04/02/attack-matrix-kubernetes/">matrice de menaces pour Kubernetes de Microsoft</a> (2020), construite sur le modèle de MITRE ATT&amp;CK, et la matrice <em>Containers</em> de MITRE ATT&amp;CK elle-même. Elles classent les techniques par tactique : accès initial, exécution, persistance, élévation de privilèges, contournement des défenses, accès aux identifiants, découverte, mouvement latéral, impact.</p>
+</section>
+
+<!-- ===================================================== PARTIE B -->
+<section id="image">
+  <h2>5. Construire une image saine <span class="tag">niveau 1</span></h2>
+  <p class="lead">L'image est ce qui tournera en production. Tout ce qu'elle contient est une CVE potentielle et un outil potentiel pour un attaquant.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Multi-stage, base minimale épinglée, non-root</div>
+<pre><code># étage 1 : construire (compilateur, outils)
+FROM golang:1.26-trixie@sha256:… AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -o /out/app ./cmd/app
+
+# étage 2 : exécuter (le binaire, rien d'autre)
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:…
+COPY --from=build /out/app /app
+USER 65532:65532
+ENTRYPOINT ["/app"]</code></pre>
+      <div class="ft">Ni shell, ni gestionnaire de paquets, ni compilateur dans l'image finale ; base épinglée par digest ; UID numérique, que Kubernetes peut vérifier.</div></div>
+    <div class="ex bad"><div class="hd">❌ Tout dans une image, en root, sur <code>latest</code></div>
+<pre><code>FROM ubuntu:latest
+RUN apt-get update &amp;&amp; apt-get install -y \
+    golang curl vim netcat-openbsd
+COPY . /app                # .git, .env, dumps…
+ENV DB_PASSWORD=exemple-factice
+RUN cd /app &amp;&amp; go build -o app .
+CMD /app/app               # forme shell, root</code></pre>
+      <div class="ft">Base mouvante, outils d'attaque fournis, secret dans une couche (visible par <code>docker history</code>), PID 1 = <code>sh</code>, root.</div></div>
+  </div>
+  <table>
+    <thead><tr><th>Règle</th><th>Pourquoi</th><th>Contrôle automatique</th></tr></thead>
+    <tbody>
+      <tr><td>Base minimale (distroless, sinon slim)</td><td>moins de CVE, moins d'outils pour l'attaquant</td><td>Trivy, Grype</td></tr>
+      <tr><td>Épingler par digest <code>@sha256:</code></td><td>un tag peut être réécrit ; un digest désigne des octets précis</td><td>Hadolint DL3006/DL3007, admission (leçon 11)</td></tr>
+      <tr><td><code>USER</code> numérique non nul</td><td>sans espace de noms utilisateur, root dans le conteneur = UID 0 de l'hôte</td><td>Pod Security <code>restricted</code></td></tr>
+      <tr><td>Aucun secret dans <code>ENV</code>, <code>ARG</code> ou une couche</td><td>qui a l'image a toutes ses couches</td><td>gitleaks, <code>trivy image --scanners secret</code></td></tr>
+      <tr><td><code>.dockerignore</code> en liste blanche</td><td>ce qui n'est pas envoyé au build ne peut pas fuir</td><td>revue</td></tr>
+      <tr><td><code>ENTRYPOINT</code> en forme exec</td><td>l'application reçoit <code>SIGTERM</code> et s'arrête proprement</td><td>Hadolint DL3025</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="supply">
+  <h2>6. La chaîne d'approvisionnement <span class="tag">niveau 1</span></h2>
+  <p class="lead">Une image saine ne suffit pas : il faut pouvoir <strong>prouver</strong> que l'image qui tourne est celle qu'on a construite, à partir du code qu'on a relu.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>Pull Request</b><small>revue, tests,<br>secrets, SAST</small></div>
+      <div class="arrow">fusion</div>
+      <div class="node"><b>Build en CI</b><small>runner jetable,<br>bases par digest</small></div>
+      <div class="arrow"></div>
+      <div class="node warn"><b>Portes</b><small>scan (bloque le critique),<br>SBOM, lint</small></div>
+      <div class="arrow"></div>
+      <div class="node"><b>Signature</b><small>cosign, identité<br>OIDC de la CI</small></div>
+      <div class="arrow"></div>
+      <div class="node"><b>Registre</b><small>tags immuables,<br>scan continu</small></div>
+      <div class="arrow"></div>
+      <div class="node ok"><b>Admission</b><small>digest exigé,<br>signature vérifiée</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 6 — Chaque flèche laisse une preuve : le cluster refuse ce qui n'a pas suivi le chemin.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Signer en CI, sans clé longue durée</div>
+<pre><code># signature « sans clé » : certificat éphémère
+# lié à l'identité OIDC du pipeline
+cosign sign registry.example.com/app@sha256:…
+# vérifier : qui a signé, depuis quel dépôt
+cosign verify registry.example.com/app@sha256:… \
+  --certificate-identity-regexp '^https://github.com/org/app/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com</code></pre>
+      <div class="ft">La vérification se fait aussi à l'admission (Kyverno <code>verifyImages</code>, ou le <em>policy-controller</em> de Sigstore).</div></div>
+    <div class="ex bad"><div class="hd">❌ « On prend ce que le registre nous donne »</div>
+<pre><code>image: monorg/app:latest      # qui l'a poussée ?
+image: randomuser/redis:7     # image tierce non vérifiée
+imagePullPolicy: Always       # le contenu peut changer
+                              # à chaque redémarrage</code></pre>
+      <div class="ft">Un compte de registre compromis, et chaque redémarrage de pod déploie l'image de l'attaquant, sans aucun changement dans Git.</div></div>
+  </div>
+  <p>Le cadre de référence est <strong>SLSA</strong> (<em>Supply-chain Levels for Software Artifacts</em>), qui gradue ces preuves : provenance produite, puis build sur une plateforme hébergée qui signe la provenance, puis build durci et isolé.</p>
+</section>
+
+<!-- ===================================================== PARTIE C -->
+<section id="runtime">
+  <h2>7. Isoler le processus <span class="tag">niveau 2</span></h2>
+  <p class="lead">Une fois l'image lancée, le <code>securityContext</code> décide de ce que le processus peut faire. Voici le pod qui passe le profil le plus strict de Kubernetes, et ce qu'il donne vraiment, mesuré.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Le pod durci (passe <code>restricted</code>)</div>
+<pre><code>apiVersion: v1
+kind: Pod
+metadata: {name: good, namespace: prod}
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: app
+    image: busybox@sha256:5b0da975…
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: ["ALL"]}
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}
+      limits: {memory: 32Mi}</code></pre>
+      <div class="ft">Chaque ligne ferme une porte : utilisateur, appels système, escalade, écriture, capabilities, ressources, jeton.</div></div>
+    <div class="ex good"><div class="hd">Ce que voit le processus <span class="tag warn">mesuré</span></div>
+<pre><code>$ kubectl -n prod exec good -- sh -c '…'
+uid=10001 gid=10001 groups=10001
+ls: /var/run/secrets/kubernetes.io:
+    No such file or directory    # pas de jeton
+CapEff:      0000000000000000    # aucune capability
+NoNewPrivs:  1                   # pas d'escalade
+Seccomp:     2                   # filtre actif
+touch: /x: Read-only file system</code></pre>
+      <div class="ft">Les protections se vérifient de l'intérieur : c'est la preuve à joindre à un audit, plutôt que le YAML seul.</div></div>
+  </div>
+  <table>
+    <thead><tr><th>Champ</th><th>Ce qu'il empêche</th><th>Si on l'oublie</th></tr></thead>
+    <tbody>
+      <tr><td><code>runAsNonRoot</code>, <code>runAsUser</code></td><td>le processus en UID 0</td><td>root dans le conteneur = UID 0 du nœud</td></tr>
+      <tr><td><code>allowPrivilegeEscalation: false</code></td><td>gagner des droits par un binaire setuid (<code>no_new_privs</code>)</td><td><code>sudo</code>, <code>su</code>, binaires setuid utilisables</td></tr>
+      <tr><td><code>capabilities.drop: [ALL]</code></td><td>les morceaux de root (<code>NET_RAW</code>, <code>CHOWN</code>…)</td><td>usurpation réseau, changement de propriétaire</td></tr>
+      <tr><td><code>seccompProfile: RuntimeDefault</code></td><td>des dizaines d'appels système dangereux</td><td><strong>Kubernetes n'applique aucun filtre par défaut</strong></td></tr>
+      <tr><td><code>readOnlyRootFilesystem</code></td><td>déposer un outil, modifier le code</td><td>l'attaquant écrit et lance ce qu'il veut</td></tr>
+      <tr><td><code>resources.limits</code></td><td>affamer le nœud (mémoire, CPU)</td><td>un pod compromis fait tomber ses voisins</td></tr>
+    </tbody>
+  </table>
+  <div class="box piege"><strong>Le piège n°1 des débutants</strong>
+    Docker applique un profil seccomp par défaut ; <strong>Kubernetes non</strong> : un pod sans <code>seccompProfile</code> tourne sans filtre (<code>Unconfined</code>), sauf si le kubelet a l'option <code>SeccompDefault</code>. C'est ce qui a rendu des pods exploitables par la faille du noyau CVE-2022-0185, que le profil par défaut de Docker bloquait.</div>
+</section>
+
+<section id="evasion">
+  <h2>8. Les portes de sortie du conteneur <span class="tag">niveau 2</span></h2>
+  <p class="lead">Quelques réglages annulent l'isolation. Chacun a des usages légitimes très rares ; dans une application, aucun.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node ok"><b>Conteneur isolé</b><small>namespaces, seccomp,<br>non-root</small></div>
+      <div class="arrow atk">privileged</div>
+      <div class="node bad"><b>Toutes capabilities</b><small>tous les périphériques,<br>pas de seccomp</small></div>
+      <div class="arrow atk">hostPath /</div>
+      <div class="node bad"><b>Disque du nœud</b><small>clés, jetons, kubelet</small></div>
+      <div class="arrow atk">hostPID</div>
+      <div class="node bad"><b>Processus du nœud</b><small>variables d'environnement,<br><code>nsenter</code></small></div>
+      <div class="arrow atk"></div>
+      <div class="node bad"><b>Root sur le nœud</b><small>puis le cluster</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 7 — Les autres portes : <code>hostNetwork</code> (le trafic et les services locaux du nœud), <code>hostIPC</code>, et le socket du moteur de conteneurs monté dans un pod (équivalent à root sur le nœud).</p>
+  <div class="vs">
+    <div class="ex bad"><div class="hd">❌ Le pod « d'outillage » <span class="tag warn">mesuré</span></div>
+<pre><code>spec:
+  hostPID: true
+  containers:
+  - name: x
+    image: busybox:1.37.0
+    securityContext: {privileged: true}
+    volumeMounts: [{name: host, mountPath: /host}]
+  volumes: [{name: host, hostPath: {path: /}}]
+
+$ kubectl exec escape -- sh -c '…'
+109 /host/var/lib/rancher/k3s/server/token
+… k3s server …       # le processus du nœud est visible
+client-admin.crt     # certificat administrateur
+client-admin.key     # et sa clé privée</code></pre>
+      <div class="ft">Dans un namespace sans Pod Security, ce pod lit le jeton d'inscription des nœuds et la clé de l'administrateur du cluster : le cluster entier est compromis.</div></div>
+    <div class="ex good"><div class="hd">✅ Le même pod, dans un namespace <code>restricted</code> <span class="tag warn">mesuré</span></div>
+<pre><code>Error from server (Forbidden): pods "escape" is forbidden:
+violates PodSecurity "restricted:v1.34":
+  host namespaces (hostPID=true),
+  privileged (container "x" must not set
+    securityContext.privileged=true),
+  … restricted volume types (volume "host"
+    uses restricted volume type "hostPath"), …</code></pre>
+      <div class="ft">Refusé à l'admission (étape 4 du chemin de la requête) : le pod n'existe jamais.</div></div>
+  </div>
+</section>
+
+<!-- ===================================================== PARTIE D -->
+<section id="rbac">
+  <h2>9. Identités et RBAC <span class="tag">niveau 3</span></h2>
+  <p class="lead">Kubernetes ne stocke pas d'utilisateurs : il fait confiance à une source d'identité (certificats, OIDC de l'entreprise) pour les humains, et donne aux pods une identité propre, le <em>ServiceAccount</em>. RBAC dit ensuite qui peut faire quoi, sur quoi, où.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>Sujet</b><small>User, Group,<br>ServiceAccount</small></div>
+      <div class="arrow">RoleBinding</div>
+      <div class="node warn"><b>Role</b><small>verbes × ressources<br>dans <strong>un</strong> namespace</small></div>
+    </div>
+    <div class="flow" style="margin-top:10px">
+      <div class="node"><b>Sujet</b></div>
+      <div class="arrow">ClusterRoleBinding</div>
+      <div class="node bad"><b>ClusterRole</b><small>valable dans <strong>tous</strong><br>les namespaces</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 8 — RBAC n'a que des autorisations, pas de refus explicite. Tout ce qui n'est pas accordé est interdit ; tout ce qui est accordé l'est partout où porte le lien.</p>
+
+  <h3 id="rbac-jeton">9.1 Le jeton du pod, mesuré</h3>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Par défaut : un jeton presque sans droits <span class="tag warn">mesuré</span></div>
+<pre><code>$ kubectl exec e1 -- ls /var/run/secrets/kubernetes.io/serviceaccount
+ca.crt  namespace  token        # monté dans chaque pod
+
+$ kubectl auth can-i --list \
+    --as=system:serviceaccount:default:default
+selfsubjectreviews…          [create]
+selfsubjectaccessreviews…    [create]
+…                            # rien d'autre d'utile
+
+# depuis le pod, avec son jeton :
+GET /api/v1/namespaces/default/secrets
+wget: server returned error: HTTP/1.1 403 Forbidden</code></pre>
+      <div class="ft">Le jeton est monté même si l'application n'en a pas besoin : <code>automountServiceAccountToken: false</code> le retire.</div></div>
+    <div class="ex bad"><div class="hd">❌ « Pour que ça marche » : cluster-admin <span class="tag warn">mesuré</span></div>
+<pre><code>$ kubectl create clusterrolebinding oops \
+    --clusterrole=cluster-admin \
+    --serviceaccount=default:default
+
+# le même pod, la même requête :
+"name": "db-cred"        # les secrets sont listés
+
+$ kubectl auth can-i '*' '*' \
+    --as=system:serviceaccount:default:default
+yes</code></pre>
+      <div class="ft">Une seule ligne, et la faille de <strong>n'importe quel</strong> pod du namespace devient le contrôle total du cluster.</div></div>
+  </div>
+
+  <h3 id="rbac-chemins">9.2 Les droits qui en cachent d'autres</h3>
+  <p>Certains droits paraissent anodins et donnent pourtant bien plus. La documentation de Kubernetes les liste dans ses bonnes pratiques RBAC. Le plus surprenant, mesuré :</p>
+  <div class="vs">
+    <div class="ex bad"><div class="hd">❌ « Il n'a pas accès aux secrets » <span class="tag warn">mesuré</span></div>
+<pre><code># Role : create, get, list sur pods et pods/log
+$ kubectl -n team auth can-i get secrets --as=…:team:dev
+no
+$ kubectl -n team get secret api-key --as=…:team:dev
+Error from server (Forbidden): … cannot get resource "secrets" …
+
+# mais il peut créer un pod qui monte le secret :
+volumes: [{name: s, secret: {secretName: api-key}}]
+command: ["sh", "-c", "cat /s/key"]
+
+$ kubectl -n team logs steal --as=…:team:dev
+exemple-factice-team</code></pre>
+      <div class="ft">Qui peut créer un pod dans un namespace peut lire tous les secrets de ce namespace, et agir avec tous ses comptes de service.</div></div>
+    <div class="ex good"><div class="hd">✅ Penser en chemins, pas en lignes</div>
+<pre><code># qui peut créer des pods, ici ?
+kubectl auth can-i create pods -n team \
+  --as=system:serviceaccount:team:dev
+# lister les droits d'un sujet
+kubectl auth can-i --list -n team --as=…
+# les droits sensibles à surveiller :
+#  create pods / deployments / jobs
+#  get, list, watch secrets
+#  escalate, bind, impersonate
+#  nodes/proxy, serviceaccounts/token
+#  create/update des webhooks d'admission</code></pre>
+      <div class="ft">Les secrets d'une équipe vont dans un namespace où seuls ses propres déploiements peuvent créer des pods.</div></div>
+  </div>
+  <table>
+    <thead><tr><th>Droit</th><th>Ce qu'il permet réellement</th></tr></thead>
+    <tbody>
+      <tr><td><code>list</code> ou <code>watch</code> sur <code>secrets</code></td><td>lire les valeurs de tous les secrets : la réponse contient leur contenu</td></tr>
+      <tr><td><code>create</code> sur <code>pods</code> (ou Deployment, Job…)</td><td>lire les secrets et utiliser les comptes de service du namespace (mesuré ci-dessus)</td></tr>
+      <tr><td><code>escalate</code>, <code>bind</code></td><td>s'accorder ou accorder des droits qu'on n'a pas</td></tr>
+      <tr><td><code>impersonate</code></td><td>agir en tant qu'un autre utilisateur, groupe ou compte</td></tr>
+      <tr><td><code>get</code> sur <code>nodes/proxy</code></td><td>parler directement au kubelet, donc exécuter des commandes dans les pods</td></tr>
+      <tr><td>modifier un webhook d'admission</td><td>voir passer, ou modifier, les objets créés dans le cluster</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="pss">
+  <h2>10. Pod Security : trois profils, trois modes <span class="tag">niveau 3</span></h2>
+  <p class="lead">Kubernetes intègre un contrôleur d'admission, Pod Security Admission (stable depuis la 1.25, qui a supprimé l'ancien PodSecurityPolicy). On l'active <strong>par namespace</strong>, avec une simple étiquette.</p>
+  <table>
+    <thead><tr><th>Profil</th><th>Pour qui</th><th>Ce qu'il interdit</th></tr></thead>
+    <tbody>
+      <tr><td><code>privileged</code></td><td>agents système, CNI, stockage</td><td>rien</td></tr>
+      <tr><td><code>baseline</code></td><td>applications en transition</td><td>les élévations connues : <code>privileged</code>, <code>host*</code>, <code>hostPath</code>, capabilities ajoutées</td></tr>
+      <tr><td><code>restricted</code></td><td><strong>toutes les applications</strong></td><td>en plus : root, escalade, capabilities non retirées, seccomp absent, volumes hors liste</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Mode</th><th>Effet</th><th>Usage</th></tr></thead>
+    <tbody>
+      <tr><td><code>enforce</code></td><td>refuse le pod</td><td>la cible</td></tr>
+      <tr><td><code>warn</code></td><td>accepte, mais affiche un avertissement à l'utilisateur</td><td>préparer une migration</td></tr>
+      <tr><td><code>audit</code></td><td>accepte, et l'inscrit dans le journal d'audit</td><td>inventorier sans gêner</td></tr>
+    </tbody>
+  </table>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ <code>enforce</code> : refusé, avec la liste de ce qui manque <span class="tag warn">mesuré</span></div>
+<pre><code>kubectl label ns prod \
+  pod-security.kubernetes.io/enforce=restricted \
+  pod-security.kubernetes.io/enforce-version=v1.34
+
+$ kubectl apply -f bad.yaml     # busybox, sans securityContext
+Error from server (Forbidden): … pods "bad" is forbidden:
+violates PodSecurity "restricted:v1.34":
+ allowPrivilegeEscalation != false (… must set
+   securityContext.allowPrivilegeEscalation=false),
+ unrestricted capabilities (… must set
+   securityContext.capabilities.drop=["ALL"]),
+ runAsNonRoot != true (…),
+ seccompProfile (… must set securityContext.seccompProfile
+   .type to "RuntimeDefault" or "Localhost")</code></pre>
+      <div class="ft">Le message est une liste de corrections : c'est le meilleur outil pour apprendre le pod durci de la leçon 7.</div></div>
+    <div class="ex bad"><div class="hd">⚠️ <code>warn</code> seul : averti, mais créé <span class="tag warn">mesuré</span></div>
+<pre><code>kubectl label ns legacy \
+  pod-security.kubernetes.io/warn=restricted
+
+$ kubectl apply -f bad.yaml
+Warning: would violate PodSecurity "restricted:latest": …
+pod/bad created</code></pre>
+      <div class="ft">Utile pour migrer, dangereux si on s'y arrête. Épingler aussi la version du profil (<code>enforce-version</code>) : <code>latest</code> suit chaque mise à jour de Kubernetes.</div></div>
+  </div>
+  <div class="box retenir"><strong>Le chemin de migration</strong>
+    1. <code>audit</code> et <code>warn</code> en <code>restricted</code> sur tous les namespaces. 2. Corriger les applications, une par une. 3. <code>enforce</code> namespace par namespace. 4. Les rares agents système vont dans des namespaces dédiés, en <code>privileged</code>, documentés et surveillés.</div>
+</section>
+
+<section id="admission">
+  <h2>11. Les politiques d'admission <span class="tag">niveau 3</span></h2>
+  <p class="lead">Pod Security couvre l'isolation du pod. Pour les règles propres à l'entreprise (registres autorisés, digest obligatoire, étiquettes, limites), on ajoute des politiques d'admission.</p>
+  <table>
+    <thead><tr><th>Outil</th><th>Langage</th><th>Points forts</th><th>Point d'attention</th></tr></thead>
+    <tbody>
+      <tr><td><strong>ValidatingAdmissionPolicy</strong> (natif, stable depuis 1.30)</td><td>CEL</td><td>dans l'API server : rien à installer, aucun webhook qui peut tomber</td><td>valide seulement, règles plus simples</td></tr>
+      <tr><td><strong>Kyverno</strong></td><td>YAML</td><td>valider, muter, générer, vérifier les signatures d'images</td><td>webhook : sa disponibilité devient critique (mission, P6)</td></tr>
+      <tr><td><strong>OPA Gatekeeper</strong></td><td>Rego</td><td>très expressif, réutilisable hors Kubernetes</td><td>webhook ; Rego à apprendre</td></tr>
+    </tbody>
+  </table>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Image par digest obligatoire, en CEL natif</div>
+<pre><code>apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: image-digest-only}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pods"]
+  validations:
+  - expression: >-
+      object.spec.containers.all(c,
+        c.image.contains('@sha256:'))
+    message: "images must be referenced by digest (@sha256:...)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: image-digest-only}
+spec:
+  policyName: image-digest-only
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: shop}</code></pre>
+      <div class="ft">En production : étendre la règle aux <code>initContainers</code> et aux <code>ephemeralContainers</code>, et commencer par <code>validationActions: [Audit, Warn]</code>.</div></div>
+    <div class="ex good"><div class="hd">Le résultat <span class="tag warn">mesuré</span></div>
+<pre><code>$ kubectl -n shop run tagged --image=nginx:latest
+The pods "tagged" is invalid: : ValidatingAdmissionPolicy
+'image-digest-only' with binding 'image-digest-only'
+denied request: images must be referenced by digest
+(@sha256:...)
+
+$ kubectl apply -f good2.yaml
+# image: docker.io/library/busybox@sha256:5b0da975…
+pod/good2 created</code></pre>
+      <div class="ft">Une seule expression ferme la porte au <code>latest</code> réécrit et à l'image remplacée dans le registre.</div></div>
+  </div>
+</section>
+
+<section id="reseau">
+  <h2>12. Le réseau : tout parle à tout, par défaut <span class="tag">niveau 3</span></h2>
+  <p class="lead">Sans NetworkPolicy, chaque pod peut joindre chaque pod du cluster, tous namespaces confondus, et sortir vers Internet. Une NetworkPolicy n'a d'effet que si le plugin réseau (CNI) l'applique : Calico, Cilium, ou le contrôleur intégré de k3s, mais pas Flannel seul.</p>
+  <div class="diagram">
+    <div class="cluster">
+      <div class="zone red"><div class="zt">Sans NetworkPolicy <span>réseau plat</span></div>
+        <div class="pods"><span class="pod bad">front</span><span class="pod bad">api</span><span class="pod bad">base</span><span class="pod bad">pod compromis</span><span class="pod bad">métadonnées 169.254.169.254</span></div>
+        <p class="note">Le pod compromis atteint la base, les API des autres équipes et le service de métadonnées du nœud.</p>
+      </div>
+      <div class="zone green"><div class="zt">Default-deny, puis autorisations <span>liste blanche</span></div>
+        <div class="flow"><div class="node ok"><b>front</b></div><div class="arrow">8080</div><div class="node ok"><b>api</b></div><div class="arrow">5432</div><div class="node ok"><b>base</b></div></div>
+        <p class="note">Seuls les flux décrits passent, plus le DNS. Le pod compromis ne joint plus rien d'autre.</p>
+      </div>
+    </div>
+  </div>
+  <p class="caption">Figure 9 — Le namespace n'est pas une frontière réseau. La NetworkPolicy, si.</p>
+  <h3 id="reseau-dns">12.1 Mesuré : le default-deny coupe aussi le DNS</h3>
+  <div class="vs">
+    <div class="ex bad"><div class="hd">❌ Le default-deny seul <span class="tag warn">mesuré</span></div>
+<pre><code>apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: net}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+
+$ kubectl -n net exec client -- nslookup web.net.svc.cluster.local
+;; connection timed out; no servers could be reached
+$ … wget http://10.42.0.x:8080/
+wget: can't connect to remote host (10.42.0.x): Connection refused</code></pre>
+      <div class="ft">Correct sur le principe, mais toutes les applications tombent : elles ne résolvent plus aucun nom. C'est l'incident classique d'un premier déploiement.</div></div>
+    <div class="ex good"><div class="hd">✅ Default-deny + DNS + flux décrits <span class="tag warn">mesuré</span></div>
+<pre><code># 1. DNS vers CoreDNS, pour tout le namespace
+egress:
+- to:
+  - namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: kube-system}
+    podSelector:
+      matchLabels: {k8s-app: kube-dns}
+  ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+# 2. client → web:8080 (egress du client, ingress du web)
+
+$ … client → http://web:8080/        HTTP-OK
+$ … intruder → http://10.42.0.x:8080/
+wget: can't connect to remote host (10.42.0.x): Connection refused</code></pre>
+      <div class="ft">Un flux = deux règles : la sortie chez l'émetteur et l'entrée chez le destinataire. Le pod non prévu est refusé.</div></div>
+  </div>
+  <div class="box piege"><strong>Le service de métadonnées du cloud</strong>
+    Depuis un pod, <code>169.254.169.254</code> donne souvent les identifiants du rôle cloud du nœud. Le bloquer en sortie (<code>ipBlock</code> avec <code>except</code>) et, sur AWS, exiger IMDSv2 avec une limite de sauts à 1 : la réponse ne franchit plus le réseau du conteneur. C'est le chemin de l'incident Shopify (leçon 17).</div>
+</section>
+
+<section id="secrets">
+  <h2>13. Les secrets <span class="tag">niveau 3</span></h2>
+  <p class="lead">Un <code>Secret</code> Kubernetes n'est pas chiffré : il est <strong>encodé</strong> en base64, et stocké tel quel dans la base du cluster si l'on n'active pas le chiffrement au repos.</p>
+  <div class="vs">
+    <div class="ex bad"><div class="hd">❌ Ce que l'on croit protégé <span class="tag warn">mesuré</span></div>
+<pre><code>$ kubectl get secret db-cred -o jsonpath='{.data.password}'
+ZXhlbXBsZS1mYWN0aWNlLWs4cw==
+$ … | base64 -d
+exemple-factice-k8s
+
+# dans la base de k3s (SQLite), sur le disque du serveur :
+$ grep -c exemple-factice-k8s state.db-wal
+4
+$ k3s secrets-encrypt status
+Encryption Status: Disabled, no configuration file found</code></pre>
+      <div class="ft">La documentation le dit : par défaut, l'API server écrit les ressources en clair dans etcd. Une copie de la base ou de sa sauvegarde, et tous les secrets sont lisibles.</div></div>
+    <div class="ex good"><div class="hd">✅ Les quatre niveaux de protection</div>
+<pre><code># 1. chiffrement au repos (API server)
+--encryption-provider-config=…   # aescbc, aesgcm, ou kms v2
+#    k3s : k3s server --secrets-encryption
+# 2. pas de secret dans Git : un gestionnaire externe
+#    External Secrets Operator, Vault, Secrets Manager
+#    (ou des secrets chiffrés : Sealed Secrets, SOPS)
+# 3. RBAC : personne ne lit les secrets « pour voir »
+#    ni list/watch, ni create pods en trop (leçon 9.2)
+# 4. monter en fichier plutôt qu'en variable
+volumeMounts: [{name: db, mountPath: /run/secrets/db, readOnly: true}]</code></pre>
+      <div class="ft">Les variables d'environnement fuient facilement : journaux d'erreur, <code>/proc/&lt;pid&gt;/environ</code>, processus enfants. Un fichier monté se lit seulement là où il faut.</div></div>
+  </div>
+  <div class="box"><strong>Jetons de comptes de service</strong>
+    Les pods reçoivent des jetons <em>projetés</em> : durée de vie limitée, liés au pod, renouvelés par le kubelet. Depuis Kubernetes 1.24, les anciens jetons sans expiration stockés dans des Secrets ne sont plus créés automatiquement ; dans un cluster ancien, il faut chercher et supprimer ceux qui restent.</div>
+</section>
+
+<section id="noeuds">
+  <h2>14. Les nœuds et le plan de contrôle <span class="tag">niveau 3</span></h2>
+  <table>
+    <thead><tr><th>Composant</th><th>✅ Durci</th><th>❌ Exposé</th></tr></thead>
+    <tbody>
+      <tr><td>API server</td><td>joignable seulement depuis le réseau d'administration ou par un bastion ; OIDC de l'entreprise ; journal d'audit</td><td>ouvert sur Internet, accès anonyme autorisé, ancien certificat d'administrateur partagé</td></tr>
+      <tr><td>kubelet (10250)</td><td><code>anonymous-auth=false</code>, <code>authorization-mode=Webhook</code>, port en lecture seule 10255 désactivé</td><td>accès anonyme : <code>exec</code> dans tous les pods du nœud (Hildegard, leçon 17)</td></tr>
+      <tr><td>etcd</td><td>TLS mutuel, réseau privé, chiffrement des secrets, sauvegardes chiffrées</td><td>port 2379 joignable : tout l'état du cluster, secrets compris</td></tr>
+      <tr><td>Nœuds</td><td>système minimal, correctifs du noyau automatiques, SSH fermé, métadonnées protégées</td><td>noyau vieux de neuf mois : évasions connues (Dirty Pipe…)</td></tr>
+      <tr><td>Version</td><td>une version encore maintenue (les trois dernières mineures)</td><td>version en fin de vie : plus de correctifs de sécurité</td></tr>
+    </tbody>
+  </table>
+  <p>La référence est le <strong>CIS Kubernetes Benchmark</strong>, vérifiable avec <code>kube-bench</code>. Pour l'ensemble du cluster (configuration, RBAC, images), <code>kubescape</code> et <code>trivy k8s</code> produisent un état des lieux en quelques minutes : c'est le premier geste d'un audit (mission, 19.5).</p>
+</section>
+
+<!-- ===================================================== PARTIE E -->
+<section id="detection">
+  <h2>15. Journaux d'audit et détection <span class="tag">niveau 4</span></h2>
+  <p class="lead">La prévention échoue un jour. Il faut alors savoir <strong>ce qui</strong> s'est passé, <strong>qui</strong> l'a fait, et le savoir vite.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>API server</b><small>journal d'audit :<br>qui, quoi, quand</small></div>
+      <div class="node"><b>Nœuds</b><small>Falco : appels système<br>suspects</small></div>
+      <div class="node"><b>Cloud</b><small>CloudTrail, journaux<br>du fournisseur</small></div>
+      <div class="arrow">collecte</div>
+      <div class="node warn"><b>SIEM / journaux centraux</b><small>hors du cluster,<br>non modifiables</small></div>
+      <div class="arrow">règles</div>
+      <div class="node ok"><b>Alerte</b><small>astreinte,<br>runbook</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 10 — Les journaux doivent sortir du cluster : un attaquant root sur un nœud efface d'abord les traces locales.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Une politique d'audit raisonnable</div>
+<pre><code>apiVersion: audit.k8s.io/v1
+kind: Policy
+rules:
+# secrets : qui y accède, jamais leur contenu
+- level: Metadata
+  resources: [{group: "", resources: ["secrets", "configmaps"]}]
+# exec, attach, port-forward : toujours tracés
+- level: Request
+  resources: [{group: "", resources: ["pods/exec", "pods/attach", "pods/portforward"]}]
+# changements de droits
+- level: RequestResponse
+  resources: [{group: "rbac.authorization.k8s.io"}]
+- level: Metadata   # le reste</code></pre>
+      <div class="ft">Quatre niveaux : <code>None</code>, <code>Metadata</code>, <code>Request</code>, <code>RequestResponse</code>. Jamais <code>Request</code> sur les secrets : le journal deviendrait lui-même un coffre à secrets.</div></div>
+    <div class="ex good"><div class="hd">✅ Une règle Falco : un shell dans un conteneur</div>
+<pre><code>- rule: Shell interactif dans un conteneur
+  desc: un humain ou un attaquant ouvre un shell
+  condition: >
+    spawned_process and container
+    and proc.name in (sh, bash, ash)
+    and proc.tty != 0
+  output: >
+    Shell dans un conteneur (pod=%k8s.pod.name
+    ns=%k8s.ns.name cmd=%proc.cmdline
+    user=%user.name)
+  priority: WARNING</code></pre>
+      <div class="ft">Falco (projet diplômé de la CNCF) observe les appels système du nœud. Ses règles livrées couvrent déjà les cas classiques : shell, lecture de fichiers sensibles, connexion à un pool de minage.</div></div>
+  </div>
+</section>
+
+<section id="reponse">
+  <h2>16. Répondre à un incident <span class="tag">niveau 4</span></h2>
+  <p class="lead">Le réflexe « je supprime le pod » détruit les preuves et laisse l'attaquant revenir. L'ordre compte.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node warn"><b>1. Contenir</b><small>NetworkPolicy « quarantaine »<br>sur le pod ; <code>cordon</code> du nœud</small></div>
+      <div class="arrow"></div>
+      <div class="node"><b>2. Préserver</b><small>YAML, journaux, événements ;<br>instantané du disque du nœud</small></div>
+      <div class="arrow"></div>
+      <div class="node bad"><b>3. Révoquer</b><small>jetons, secrets, clés cloud<br>que le pod pouvait atteindre</small></div>
+      <div class="arrow"></div>
+      <div class="node"><b>4. Comprendre</b><small>journal d'audit : point d'entrée,<br>persistance (RBAC, DaemonSets)</small></div>
+      <div class="arrow"></div>
+      <div class="node ok"><b>5. Reconstruire</b><small>nœud neuf, image corrigée,<br>déploiement par digest</small></div>
+      <div class="arrow"></div>
+      <div class="node ok"><b>6. Retour d'expérience</b><small>sans blâme ; une mesure<br>par cause</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 11 — Contenir avant de comprendre, révoquer avant de reconstruire.</p>
+  <div class="vs">
+    <div class="ex good"><div class="hd">✅ Contenir sans détruire</div>
+<pre><code># isoler : une étiquette + une politique prête à l'emploi
+kubectl -n prod label pod api-7d9 quarantine=true
+#   (NetworkPolicy : podSelector quarantine=true,
+#    Ingress et Egress, sans aucune règle)
+kubectl cordon node-3        # plus rien de nouveau ici
+# préserver
+kubectl -n prod get pod api-7d9 -o yaml &gt; preuve/pod.yaml
+kubectl -n prod logs api-7d9 --all-containers &gt; preuve/logs.txt
+kubectl -n prod get events &gt; preuve/events.txt
+# chercher la persistance
+kubectl get clusterrolebindings,daemonsets -A \
+  --sort-by=.metadata.creationTimestamp</code></pre>
+      <div class="ft">Les attaquants laissent souvent un ClusterRole, un compte de service ou un DaemonSet pour revenir (RBAC Buster, leçon 17). Attention : si le pod porte des étiquettes du Deployment, le retirer de son ReplicaSet évite qu'il soit remplacé et supprimé.</div></div>
+    <div class="ex bad"><div class="hd">❌ Le réflexe qui aggrave</div>
+<pre><code>kubectl delete pod api-7d9   # preuves perdues ;
+                             # le Deployment le recrée,
+                             # avec la même faille
+kubectl delete ns prod       # tout part, y compris
+                             # les traces de l'entrée
+# … et aucune rotation des secrets :
+# l'attaquant les a déjà copiés</code></pre>
+      <div class="ft">Sans rotation, l'incident continue hors du cluster : base de données, cloud, API tierces.</div></div>
+  </div>
+</section>
+
+<section id="incidents">
+  <h2>17. Incidents réels <span class="tag">tous niveaux</span></h2>
+  <p class="lead">Des cas publics, documentés par les chercheurs ou les éditeurs. Pour chacun : ce qui s'est passé, et la leçon de ce cours qui l'aurait coupé.</p>
+  <div class="cases">
+    <div class="case"><div class="ch"><b>Shopify — 2018</b><small>SSRF → métadonnées cloud → root sur le cluster</small></div>
+      <dl><dt>Ce qui s'est passé</dt><dd>Un chercheur fait charger par un service de capture d'écran l'adresse des métadonnées de Google Cloud. L'ancien point d'accès <code>v1beta1</code> n'exigeait pas l'en-tête de protection : il obtient les identifiants du kubelet, puis l'accès root sur les instances (rapport de bug bounty public).</dd>
+        <dt class="fix">Ce qui l'aurait coupé</dt><dd>NetworkPolicy de sortie vers les métadonnées, métadonnées protégées (leçon 12), identités de pods à la place des identifiants du nœud.</dd></dl>
+      <div class="src">Source : <a href="https://hackerone.com/reports/341876">HackerOne, rapport 341876</a></div></div>
+    <div class="case"><div class="ch"><b>CVE-2018-1002105 — 2018</b><small>Élévation de privilèges dans l'API server</small></div>
+      <dl><dt>Ce qui s'est passé</dt><dd>Une faille dans le relais des requêtes par l'API server permettait, après une requête autorisée, d'envoyer des requêtes arbitraires aux backends avec les identifiants TLS de l'API server. Corrigée en 1.10.11, 1.11.5 et 1.12.3.</dd>
+        <dt class="fix">La leçon</dt><dd>Le plan de contrôle aussi a des failles : version maintenue, mises à jour rapides, API non exposée (leçon 14).</dd></dl>
+      <div class="src">Source : <a href="https://github.com/kubernetes/kubernetes/issues/71411">kubernetes/kubernetes#71411</a></div></div>
+    <div class="case"><div class="ch"><b>Hildegard (TeamTNT) — 2021</b><small>kubelet anonyme → cryptominage</small></div>
+      <dl><dt>Ce qui s'est passé</dt><dd>Accès initial par un kubelet mal configuré qui autorisait l'accès anonyme ; exécution de commandes dans les conteneurs, propagation, puis cryptominage.</dd>
+        <dt class="fix">Ce qui l'aurait coupé</dt><dd><code>anonymous-auth=false</code> et autorisation par webhook sur le kubelet, kubelet non joignable depuis Internet (leçon 14), détection (leçon 15).</dd></dl>
+      <div class="src">Source : <a href="https://unit42.paloaltonetworks.com/hildegard-malware-teamtnt/">Unit 42, Hildegard</a></div></div>
+    <div class="case"><div class="ch"><b>Siloscape — 2021</b><small>Évasion de conteneur Windows → cluster</small></div>
+      <dl><dt>Ce qui s'est passé</dt><dd>Premier logiciel malveillant connu visant les conteneurs Windows : il s'évade du conteneur vers le nœud, puis utilise les identifiants du nœud pour se propager dans le cluster Kubernetes et y ouvrir une porte dérobée.</dd>
+        <dt class="fix">La leçon</dt><dd>L'évasion n'est pas qu'un risque Linux ; un nœud ne doit pas détenir d'identifiants plus larges que nécessaire (leçons 8 et 9).</dd></dl>
+      <div class="src">Source : <a href="https://unit42.paloaltonetworks.com/siloscape/">Unit 42, Siloscape</a></div></div>
+    <div class="case"><div class="ch"><b>RBAC Buster — 2023</b><small>Persistance par RBAC</small></div>
+      <dl><dt>Ce qui s'est passé</dt><dd>Sur des API server mal configurées, les attaquants créent un ClusterRole aux droits quasi administrateur, un compte de service au nom trompeur, les lient, puis déploient un DaemonSet de minage. Au moins 60 clusters visés selon Aqua.</dd>
+        <dt class="fix">Ce qui l'aurait coupé</dt><dd>Pas d'accès anonyme, audit des changements RBAC avec alerte (leçon 15), revue régulière des ClusterRoleBindings.</dd></dl>
+      <div class="src">Source : <a href="https://www.aquasec.com/blog/leveraging-kubernetes-rbac-to-backdoor-clusters/">Aqua, RBAC Buster</a></div></div>
+    <div class="case"><div class="ch"><b>Dero — 2023</b><small>API anonyme → DaemonSets de minage</small></div>
+      <dl><dt>Ce qui s'est passé</dt><dd>Une campagne cherche les clusters dont l'API Kubernetes accepte l'accès anonyme depuis Internet, et y déploie des DaemonSets qui minent la cryptomonnaie Dero, avec des noms banals pour passer inaperçus.</dd>
+        <dt class="fix">Ce qui l'aurait coupé</dt><dd>API non exposée, accès anonyme désactivé, alerte sur toute création de DaemonSet hors des déploiements prévus.</dd></dl>
+      <div class="src">Source : <a href="https://www.crowdstrike.com/blog/crowdstrike-discovers-first-ever-dero-cryptojacking-campaign-targeting-kubernetes/">CrowdStrike, Dero cryptojacking</a></div></div>
+    <div class="case"><div class="ch"><b>IngressNightmare — 2025</b><small>CVE-2025-1974, Ingress NGINX</small></div>
+      <dl><dt>Ce qui s'est passé</dt><dd>Des failles d'exécution de code à distance, sans authentification, dans le contrôleur d'admission d'Ingress NGINX (CVSS 9,8). Selon Wiz, environ 43 % des environnements cloud étaient vulnérables, et plus de 6 500 clusters exposaient publiquement le composant vulnérable.</dd>
+        <dt class="fix">La leçon</dt><dd>Un webhook d'admission ne doit jamais être joignable depuis l'extérieur ; un composant de bord se met à jour en priorité. Ingress NGINX est depuis à la retraite (maintenance arrêtée en mars 2026) : migrer vers un autre contrôleur ou la Gateway API.</dd></dl>
+      <div class="src">Sources : <a href="https://www.wiz.io/blog/ingress-nginx-kubernetes-vulnerabilities">Wiz, IngressNightmare</a> ; <a href="https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/">Kubernetes, Ingress NGINX Retirement</a></div></div>
+  </div>
+  <div class="box retenir"><strong>Ce que ces cas ont en commun</strong>
+    Presque aucun ne commence par une faille inédite : ce sont des accès anonymes, des métadonnées joignables, des droits trop larges, des composants exposés ou pas à jour. L'hygiène de base de ce cours arrête l'essentiel.</div>
+</section>
+
+<!-- ===================================================== PARTIE F -->
+<section id="roadmap">
+  <h2>18. La feuille de route : de zéro à expert</h2>
+  <p class="lead">On ne fait pas tout le premier jour. Voici l'ordre qui protège le plus, le plus tôt.</p>
+  <div class="diagram">
+    <div class="levels">
+      <div class="lv lv1"><b>1. Hygiène</b>API non exposée, version maintenue, pas de <code>latest</code>, scan des images</div>
+      <div class="lv lv2"><b>2. Moindre privilège</b>RBAC revu, pas de jeton inutile, non-root, Pod Security en <code>warn</code></div>
+      <div class="lv lv3"><b>3. Cloisonnement</b><code>restricted</code> appliqué, NetworkPolicy, secrets chiffrés et externalisés</div>
+      <div class="lv lv4"><b>4. Preuve</b>signature, digest à l'admission, SBOM, politiques en Git, CIS mesuré</div>
+      <div class="lv lv5"><b>5. Détection et réponse</b>audit centralisé, Falco, runbooks, exercices, amélioration continue</div>
+    </div>
+  </div>
+  <p class="caption">Figure 12 — Chaque marche s'appuie sur la précédente. La plupart des incidents de la leçon 17 tombent dès les marches 1 et 2.</p>
+  <table>
+    <thead><tr><th>Besoin</th><th>Outils libres courants</th></tr></thead>
+    <tbody>
+      <tr><td>Scanner images, fichiers, cluster</td><td>Trivy, Grype, kubescape</td></tr>
+      <tr><td>Linter Dockerfiles et manifestes</td><td>Hadolint, Checkov, kube-linter, kubeconform</td></tr>
+      <tr><td>Benchmark CIS</td><td>kube-bench</td></tr>
+      <tr><td>Politiques d'admission</td><td>Pod Security Admission, ValidatingAdmissionPolicy, Kyverno, OPA Gatekeeper</td></tr>
+      <tr><td>Signer, vérifier, SBOM</td><td>cosign (Sigstore), Syft</td></tr>
+      <tr><td>Secrets</td><td>External Secrets Operator, Vault, Sealed Secrets, SOPS</td></tr>
+      <tr><td>Réseau</td><td>Calico, Cilium (et Hubble pour voir les flux)</td></tr>
+      <tr><td>Détection</td><td>Falco, journaux d'audit, Tetragon</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ===================================================== PARTIE G -->
+<section id="mission">
+  <h2>19. Sur le terrain : une mission DevSecOps de douze semaines</h2>
+  <div class="box"><strong>Avertissement</strong>
+    La mission et le client sont <strong>fictifs</strong>. Le scénario assemble des situations courantes en mission ; les chiffres sont illustratifs. Les comportements techniques cités (DNS coupé, <code>create pods</code>, refus de Pod Security) sont ceux mesurés dans les leçons précédentes.</div>
+
+  <h3 id="mission-contexte">19.1 Le contexte et la demande</h3>
+  <p>Le client est un éditeur de logiciel en ligne d'environ 150 personnes. Une trentaine d'applications tournent sur un cluster Kubernetes géré chez un fournisseur cloud, monté trois ans plus tôt par une équipe aujourd'hui partie. Un lundi, la facture cloud du week-end est trois fois plus élevée que d'habitude, et les nœuds sont à 100 % de CPU. Le directeur technique appelle un consultant DevSecOps : « Arrêtez l'hémorragie, puis faites en sorte que ça ne se reproduise pas, sans bloquer les équipes. »</p>
+
+  <h3 id="mission-deroule">19.2 Le déroulé</h3>
+  <div class="diagram">
+    <div class="timeline">
+      <div class="step s0"><b>S0 · J1–J3</b><small>Réponse à l'incident, cadrage</small></div>
+      <div class="step"><b>S1–S2</b><small>Audit : outils, entretiens, droits</small></div>
+      <div class="step"><b>S3–S4</b><small>Gains rapides : fermer les portes ouvertes</small></div>
+      <div class="step"><b>S5–S8</b><small>Chantiers de fond : Pod Security, réseau, RBAC, secrets, CI</small></div>
+      <div class="step"><b>S9–S11</b><small>Détection, runbooks, exercice</small></div>
+      <div class="step s5"><b>S12</b><small>Transfert : formation, champions, documentation</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 13 — D'abord éteindre l'incendie, ensuite mesurer, puis corriger par ordre de risque, enfin rendre l'équipe autonome.</p>
+
+  <h3 id="mission-s0">19.3 Semaine 0 : la réponse à l'incident</h3>
+  <table>
+    <thead><tr><th>Moment</th><th>Ce que fait le consultant</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>J1, première heure</td><td>repère les pods à 100 % de CPU : un DaemonSet <code>kube-proxy-agent</code>, créé samedi, sans équipe propriétaire</td><td>un nom qui imite un composant système : signe classique de persistance</td></tr>
+      <tr><td>J1</td><td>applique une NetworkPolicy de quarantaine, sauvegarde YAML, journaux et événements, prend un instantané des disques des nœuds</td><td>contenir sans détruire les preuves (leçon 16)</td></tr>
+      <tr><td>J1</td><td>retrouve le point d'entrée : le tableau de bord Kubernetes, exposé sur Internet, avec un compte de service lié à <code>cluster-admin</code></td><td>l'audit de l'API n'était pas activé : la reconstitution passe par les journaux du répartiteur de charge</td></tr>
+      <tr><td>J2</td><td>supprime l'exposition et le lien <code>cluster-admin</code>, cherche toute la persistance (ClusterRoles, comptes de service, DaemonSets, CronJobs créés depuis vendredi), puis la supprime</td><td>l'attaquant laisse rarement une seule porte</td></tr>
+      <tr><td>J2–J3</td><td>fait tourner tous les secrets lisibles depuis le cluster : base de données, clés d'API, identifiants cloud, jetons de la CI</td><td>ils ont pu être copiés : seule la rotation les rend inutiles</td></tr>
+      <tr><td>J3</td><td>présente la synthèse à la direction et fixe le périmètre : douze semaines, priorité au risque</td><td>l'incident ouvre une fenêtre de budget et d'attention</td></tr>
+    </tbody>
+  </table>
+
+  <h3 id="mission-avant">19.4 Avant : l'état initial</h3>
+  <div class="diagram">
+    <div class="cluster rev">
+      <div class="zone red"><div class="zt">Accès et plan de contrôle <span>état constaté en S1</span></div>
+        <div class="comp">
+          <div class="node bad"><b>API server</b><small>ouverte à 0.0.0.0/0</small><br><span class="risk">C2</span></div>
+          <div class="node bad"><b>Tableau de bord</b><small>public, <code>cluster-admin</code></small><br><span class="risk">C1</span></div>
+          <div class="node bad"><b>CI/CD</b><small>kubeconfig admin dans les variables</small><br><span class="risk">C3</span></div>
+          <div class="node bad"><b>etcd</b><small>secrets non chiffrés</small><br><span class="risk">C6</span></div>
+        </div>
+      </div>
+      <div class="zone red"><div class="zt">Charges de travail <span>un seul namespace : default</span></div>
+        <div class="pods"><span class="pod bad">30 applications · 78 % des pods en root</span><span class="pod bad">6 DaemonSets privilégiés</span><span class="pod bad">images <code>latest</code> d'un registre public</span><span class="pod bad">mots de passe dans des ConfigMaps</span></div>
+        <div class="tags"><span class="risk">C4</span><span class="risk">C5 réseau plat</span><span class="risk">C7</span><span class="risk">C8 aucun audit</span><span class="risk">C9</span><span class="risk">C10 nœuds non corrigés</span><span class="risk">C11</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="caption">Figure 14 — Avant : chaque étiquette rouge renvoie à un constat du tableau suivant.</p>
+
+  <h3 id="mission-audit">19.5 L'audit : constats et preuves</h3>
+  <table>
+    <thead><tr><th>#</th><th>Constat</th><th>Preuve (commande)</th><th>Gravité</th></tr></thead>
+    <tbody>
+      <tr><td>C1</td><td>Tableau de bord public, lié à <code>cluster-admin</code> : le point d'entrée de l'incident</td><td><code>kubectl get clusterrolebindings -o wide | grep cluster-admin</code></td><td class="bad">critique</td></tr>
+      <tr><td>C2</td><td>API server joignable depuis Internet</td><td>configuration du cluster chez le fournisseur ; test depuis l'extérieur, avec autorisation écrite du client</td><td class="bad">haute</td></tr>
+      <tr><td>C3</td><td>La CI déploie avec un kubeconfig <code>cluster-admin</code> permanent, copié dans 14 dépôts</td><td>recherche dans les variables de CI ; <code>kubectl auth can-i --list</code> avec ce compte</td><td class="bad">critique</td></tr>
+      <tr><td>C4</td><td>78 % des pods en root, 6 DaemonSets <code>privileged</code> dont 2 inutiles</td><td><code>kubescape scan</code> ; Pod Security en mode <code>audit</code></td><td class="bad">haute</td></tr>
+      <tr><td>C5</td><td>Aucune NetworkPolicy ; les pods joignent les métadonnées du cloud</td><td><code>kubectl get netpol -A</code> vide ; requête vers 169.254.169.254 depuis un pod de test</td><td class="bad">haute</td></tr>
+      <tr><td>C6</td><td>Secrets en clair : etcd non chiffré, mots de passe dans des ConfigMaps et dans Git</td><td><code>gitleaks git</code> : 23 secrets dans l'historique ; <code>kubectl get cm -A -o yaml | grep -i pass</code></td><td class="bad">critique</td></tr>
+      <tr><td>C7</td><td>Images <code>latest</code>, aucun scan : 2 300 CVE dont 41 critiques</td><td><code>trivy k8s --report summary</code></td><td class="warn">haute</td></tr>
+      <tr><td>C8</td><td>Pas de journal d'audit, journaux gardés 7 jours, aucune détection</td><td>configuration du fournisseur</td><td class="warn">haute</td></tr>
+      <tr><td>C9</td><td>Tout dans <code>default</code>, sans quotas ni limites</td><td><code>kubectl get pods -n default --no-headers | wc -l</code></td><td class="warn">moyenne</td></tr>
+      <tr><td>C10</td><td>Nœuds non mis à jour depuis neuf mois, version de Kubernetes bientôt hors maintenance</td><td><code>kube-bench</code>, <code>kubectl get nodes -o wide</code></td><td class="warn">haute</td></tr>
+      <tr><td>C11</td><td>Personne n'est responsable de la sécurité du cluster, aucun runbook</td><td>entretiens</td><td class="warn">moyenne</td></tr>
+    </tbody>
+  </table>
+
+  <h3 id="mission-taches">19.6 Les tâches réalisées, semaine par semaine</h3>
+  <div class="cases">
+    <div class="case"><div class="ch"><b>S3–S4 · Fermer les portes ouvertes</b><small>gains rapides, faible risque de régression</small></div>
+      <dl><dd>API server restreinte au VPN et aux runners de la CI (C2) ; tableau de bord supprimé (C1) ; CI passée à des jetons OIDC de courte durée, un rôle par namespace (C3) ; journal d'audit activé et envoyé au SIEM (C8) ; nœuds mis à jour et Kubernetes passé sur une version maintenue (C10) ; métadonnées du cloud bloquées (C5, partiel).</dd></dl></div>
+    <div class="case"><div class="ch"><b>S5–S6 · Pod Security et namespaces</b><small>le chantier le plus long</small></div>
+      <dl><dd>Un namespace par équipe et par environnement, avec quotas (C9) ; Pod Security en <code>audit</code> + <code>warn</code> partout ; corrections application par application (non-root, <code>emptyDir</code> pour <code>/tmp</code>, ports au-dessus de 1024) ; <code>enforce=restricted</code> namespace par namespace (C4) ; un chart Helm « socle » durci, que les équipes réutilisent.</dd></dl></div>
+    <div class="case"><div class="ch"><b>S6–S7 · Réseau et secrets</b><small>cloisonner, puis chiffrer</small></div>
+      <dl><dd>DNS puis default-deny dans chaque namespace, puis les flux décrits par chaque équipe (C5) ; chiffrement d'etcd par le KMS du fournisseur ; External Secrets Operator relié au gestionnaire de secrets du cloud ; rotation des 23 secrets de l'historique Git et des ConfigMaps (C6) ; gitleaks en pre-commit et en CI.</dd></dl></div>
+    <div class="case"><div class="ch"><b>S7–S8 · Chaîne d'approvisionnement</b><small>les preuves</small></div>
+      <dl><dd>Images de base internes, minimales, reconstruites chaque semaine ; Trivy en CI qui bloque les CVE critiques corrigibles ; SBOM et signature cosign ; tags immuables dans le registre ; politique d'admission : registre interne et digest obligatoires (C7).</dd></dl></div>
+    <div class="case"><div class="ch"><b>S9–S11 · Détecter et répondre</b><small>pour la prochaine fois</small></div>
+      <dl><dd>Falco sur les nœuds, avec une dizaine de règles adaptées ; alertes sur les changements RBAC, les DaemonSets inattendus, les <code>exec</code> en production ; cinq runbooks ; un exercice (<em>game day</em>) qui rejoue l'incident de S0 : détecté en 4 minutes (C8, C11).</dd></dl></div>
+    <div class="case"><div class="ch"><b>S12 · Transmettre</b><small>la mission doit pouvoir s'arrêter</small></div>
+      <dl><dd>Quatre sessions de formation ; un « champion sécurité » par équipe ; une permanence hebdomadaire ; politiques et manifestes versionnés dans Git, avec revue obligatoire ; rapport final et feuille de route à 12 mois (C11).</dd></dl></div>
+  </div>
+
+  <h3 id="mission-problemes">19.7 Les problèmes rencontrés</h3>
+  <p>Aucune mission ne se déroule comme son plan. Voici ce qui a résisté, et comment.</p>
+  <div class="cases">
+    <div class="case"><div class="ch"><b>P1 · Pod Security aurait cassé 38 applications sur 52</b><small>S5</small></div>
+      <dl><dt class="bad">Le problème</dt><dd>Le mode <code>audit</code> montre que la majorité des charges violent <code>restricted</code> : images en root, Nginx qui écrit dans <code>/var/cache/nginx</code>, ports 80 et 443.</dd>
+        <dt class="fix">La solution</dt><dd>Ne jamais commencer par <code>enforce</code>. Inventaire depuis le journal d'audit, correction par équipe (image Nginx non privilégiée sur 8080, <code>emptyDir</code> sur les dossiers d'écriture), puis <code>enforce</code> namespace par namespace, sur six semaines.</dd></dl></div>
+    <div class="case"><div class="ch"><b>P2 · Le default-deny a coupé le DNS</b><small>S6, en préproduction</small></div>
+      <dl><dt class="bad">Le problème</dt><dd>Premier namespace passé en default-deny : toutes les applications en erreur, « name resolution failed ». Exactement la mesure de la leçon 12.1.</dd>
+        <dt class="fix">La solution</dt><dd>La règle DNS fait désormais partie du socle et se déploie <strong>avant</strong> le default-deny ; chaque bascule passe d'abord en préproduction, avec un retour arrière prêt (supprimer une seule NetworkPolicy).</dd></dl></div>
+    <div class="case"><div class="ch"><b>P3 · Sans <code>cluster-admin</code>, la CI ne déployait plus</b><small>S3</small></div>
+      <dl><dt class="bad">Le problème</dt><dd>Certains charts Helm créent des CRD et des ClusterRoles : des objets globaux, impossibles à créer avec un rôle limité à un namespace.</dd>
+        <dt class="fix">La solution</dt><dd>Deux chemins : les applications déploient dans leur namespace avec un rôle limité ; les objets globaux passent par un dépôt « plateforme » séparé, relu par l'équipe plateforme, avec son propre compte de déploiement.</dd></dl></div>
+    <div class="case"><div class="ch"><b>P4 · « Les développeurs n'ont pas accès aux secrets »</b><small>S6</small></div>
+      <dl><dt class="bad">Le problème</dt><dd>Le RBAC interdisait <code>get secrets</code>, mais autorisait <code>create pods</code> en production : n'importe quel développeur pouvait lire les secrets en lançant un pod (mesure de la leçon 9.2).</dd>
+        <dt class="fix">La solution</dt><dd>En production, plus de création de pods à la main : seul le déploiement GitOps écrit ; accès d'urgence par élévation temporaire, tracée. La revue RBAC raisonne désormais en chemins.</dd></dl></div>
+    <div class="case"><div class="ch"><b>P5 · La révolte contre le scanner</b><small>S7</small></div>
+      <dl><dt class="bad">Le problème</dt><dd>Trivy en mode bloquant sur toutes les sévérités : 2 300 CVE, toutes les CI rouges, et une équipe qui ajoute <code>|| true</code> dans la nuit.</dd>
+        <dt class="fix">La solution</dt><dd>Bloquer seulement les CVE critiques qui ont un correctif ; images de base minimales (le stock de CVE fond d'un coup) ; exceptions écrites, justifiées et datées ; tableau de bord du stock de CVE, qui doit baisser chaque mois.</dd></dl></div>
+    <div class="case"><div class="ch"><b>P6 · Le webhook d'admission a bloqué le cluster</b><small>S8</small></div>
+      <dl><dt class="bad">Le problème</dt><dd>Pendant la mise à jour d'un nœud, les deux pods de Kyverno sont évincés en même temps. Avec <code>failurePolicy: Fail</code>, plus aucun pod ne peut être créé, pas même CoreDNS.</dd>
+        <dt class="fix">La solution</dt><dd>Trois réplicas répartis sur les zones, un PodDisruptionBudget, <code>kube-system</code> exclu des politiques, une alerte sur la disponibilité du webhook ; les règles simples passent en ValidatingAdmissionPolicy native, sans webhook.</dd></dl></div>
+    <div class="case"><div class="ch"><b>P7 · Le mot de passe codé en dur</b><small>S6–S7</small></div>
+      <dl><dt class="bad">Le problème</dt><dd>Le mot de passe principal de la base est écrit dans trois applications et dans l'historique Git. Réécrire l'historique ne suffit pas : le dépôt a été cloné des dizaines de fois.</dd>
+        <dt class="fix">La solution</dt><dd>La rotation est la seule correction. Un compte par application, une période de double validité pour basculer sans interruption, puis suppression de l'ancien compte.</dd></dl></div>
+    <div class="case"><div class="ch"><b>P8 · L'agent de supervision exige <code>privileged</code></b><small>S5</small></div>
+      <dl><dt class="bad">Le problème</dt><dd>L'agent d'observabilité du fournisseur demande <code>privileged</code> et <code>hostPID</code> pour lire les métriques des nœuds.</dd>
+        <dt class="fix">La solution</dt><dd>Exception <strong>encadrée</strong> : un namespace dédié en <code>privileged</code>, où personne d'autre ne peut créer de pod ; image épinglée et signée ; exception écrite et revue chaque trimestre. Refuser n'était pas réaliste ; l'ignorer non plus.</dd></dl></div>
+    <div class="case"><div class="ch"><b>P9 · « La sécurité nous ralentit »</b><small>toute la mission</small></div>
+      <dl><dt class="bad">Le problème</dt><dd>Les équipes vivent chaque contrôle comme un blocage, et contournent quand elles le peuvent.</dd>
+        <dt class="fix">La solution</dt><dd>Rendre le chemin sûr plus simple que l'autre : chart socle prêt à l'emploi, messages d'erreur qui disent quoi corriger, permanence hebdomadaire, champions dans les équipes. La sécurité devient une fonctionnalité de la plateforme.</dd></dl></div>
+  </div>
+
+  <h3 id="mission-apres">19.8 Après : l'état final</h3>
+  <div class="diagram">
+    <div class="cluster rev">
+      <div class="zone green"><div class="zt">Accès et plan de contrôle <span>état en S12</span></div>
+        <div class="comp">
+          <div class="node ok"><b>API server</b><small>VPN et runners seulement, SSO</small><br><span class="fixd">C2</span></div>
+          <div class="node ok"><b>Tableau de bord</b><small>supprimé</small><br><span class="fixd">C1</span></div>
+          <div class="node ok"><b>CI/CD</b><small>OIDC, jeton court, un rôle par namespace</small><br><span class="fixd">C3</span></div>
+          <div class="node ok"><b>etcd</b><small>chiffré par KMS</small><br><span class="fixd">C6</span></div>
+        </div>
+      </div>
+      <div class="zone green"><div class="zt">Charges de travail <span>un namespace par équipe et par environnement</span></div>
+        <div class="pods"><span class="pod">Pod Security <code>restricted</code></span><span class="pod">1 namespace <code>privileged</code> encadré</span><span class="pod">images signées, par digest</span><span class="pod">secrets externes, en rotation</span><span class="pod">DNS + default-deny + flux décrits</span></div>
+        <div class="tags"><span class="fixd">C4</span><span class="fixd">C5</span><span class="fixd">C7</span><span class="fixd">C8 audit + Falco</span><span class="fixd">C9</span><span class="fixd">C10</span><span class="fixd">C11 champions</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="caption">Figure 15 — Après : les mêmes zones, chaque constat fermé, et des contrôles qui empêchent son retour.</p>
+  <table>
+    <thead><tr><th>Indicateur (illustratif)</th><th>Avant (S1)</th><th>Après (S12)</th></tr></thead>
+    <tbody>
+      <tr><td>Liens vers <code>cluster-admin</code> hors administrateurs</td><td class="bad">7</td><td class="good">0</td></tr>
+      <tr><td>Pods en root</td><td class="bad">78 %</td><td class="good">2 % (namespace encadré)</td></tr>
+      <tr><td>Namespaces avec default-deny</td><td class="bad">0 sur 1</td><td class="good">24 sur 24</td></tr>
+      <tr><td>CVE critiques dans les images en production</td><td class="bad">41</td><td class="good">0 (3 exceptions datées sur des hautes)</td></tr>
+      <tr><td>Secrets dans Git ou dans des ConfigMaps</td><td class="bad">23</td><td class="good">0, tous tournés</td></tr>
+      <tr><td>Contrôles kube-bench en échec</td><td class="bad">31</td><td class="good">4, justifiés</td></tr>
+      <tr><td>Délai de détection d'un shell en production</td><td class="bad">jamais détecté</td><td class="good">4 minutes (exercice)</td></tr>
+      <tr><td>Délai de correction d'une CVE critique</td><td class="bad">non mesuré</td><td class="good">72 heures, suivi chaque mois</td></tr>
+    </tbody>
+  </table>
+
+  <h3 id="mission-livrables">19.9 Les livrables, et le retour d'expérience du consultant</h3>
+  <table>
+    <thead><tr><th>Livrable</th><th>Contenu</th></tr></thead>
+    <tbody>
+      <tr><td>Rapport d'incident</td><td>chronologie, point d'entrée, persistance, données exposées, actions, causes</td></tr>
+      <tr><td>Rapport d'audit</td><td>11 constats, preuves, gravité, plan de remédiation priorisé</td></tr>
+      <tr><td>Dépôt « plateforme »</td><td>chart socle, politiques d'admission, NetworkPolicies de base, règles Falco, versionnés et relus</td></tr>
+      <tr><td>Runbooks</td><td>pod compromis, secret exposé, nœud suspect, CVE critique, webhook d'admission en panne</td></tr>
+      <tr><td>Feuille de route à 12 mois</td><td>marches 4 et 5 de la leçon 18, avec propriétaires et échéances</td></tr>
+    </tbody>
+  </table>
+  <div class="box retenir"><strong>Ce que le consultant retient</strong>
+    1. On mesure avant de corriger, et on corrige par ordre de risque, pas par ordre de facilité. 2. Tout contrôle bloquant passe d'abord en mode observation. 3. Chaque bascule a son retour arrière. 4. Une exception encadrée vaut mieux qu'un contournement caché. 5. La mission réussit si l'équipe sait continuer seule.</div>
+</section>
+
+<section id="checklist">
+  <h2>Check-list</h2>
+  <table>
+    <thead><tr><th>#</th><th>Règle</th><th>Comment le vérifier</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>API server non exposée ; pas d'accès anonyme ; version maintenue</td><td>configuration, <code>kube-bench</code></td></tr>
+      <tr><td>2</td><td>Images minimales, épinglées par digest, scannées, signées</td><td>Trivy, cosign, politique d'admission</td></tr>
+      <tr><td>3</td><td>Pod Security <code>restricted</code> en <code>enforce</code> sur tous les namespaces applicatifs</td><td><code>kubectl get ns -L pod-security.kubernetes.io/enforce</code></td></tr>
+      <tr><td>4</td><td><code>seccompProfile: RuntimeDefault</code>, non-root, <code>drop: [ALL]</code>, lecture seule</td><td>de l'intérieur : <code>/proc/self/status</code></td></tr>
+      <tr><td>5</td><td>Aucun <code>cluster-admin</code> hors administrateurs ; revue des droits qui en cachent d'autres</td><td><code>kubectl auth can-i --list --as=…</code></td></tr>
+      <tr><td>6</td><td><code>automountServiceAccountToken: false</code> sauf besoin</td><td>revue, politique d'admission</td></tr>
+      <tr><td>7</td><td>DNS + default-deny + flux décrits ; métadonnées du cloud bloquées</td><td><code>kubectl get netpol -A</code>, test depuis un pod</td></tr>
+      <tr><td>8</td><td>Secrets chiffrés au repos, hors de Git, en rotation</td><td>gitleaks, configuration de chiffrement</td></tr>
+      <tr><td>9</td><td>Journal d'audit centralisé ; détection à l'exécution ; alertes</td><td>exercice régulier</td></tr>
+      <tr><td>10</td><td>Runbooks d'incident testés ; exceptions écrites et datées</td><td>revue trimestrielle</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="quiz">
+  <h2>Teste-toi</h2>
+  <details><summary>1. Un conteneur est-il aussi isolé qu'une machine virtuelle ?</summary><p>Non : il partage le noyau de l'hôte. Une faille du noyau traverse tous les conteneurs du nœud (leçon 1).</p></details>
+  <details><summary>2. Mon pod n'a pas de <code>seccompProfile</code>. Quel filtre s'applique ?</summary><p>Aucun, par défaut, dans Kubernetes : <code>Unconfined</code>. Il faut écrire <code>RuntimeDefault</code>, ou activer <code>SeccompDefault</code> sur le kubelet (leçon 7).</p></details>
+  <details><summary>3. Un développeur n'a pas le droit <code>get secrets</code>, mais peut créer des pods. Peut-il lire les secrets ?</summary><p>Oui : il crée un pod qui monte le secret et l'affiche. Mesuré à la leçon 9.2.</p></details>
+  <details><summary>4. J'applique un default-deny, et toutes mes applications tombent. Pourquoi ?</summary><p>Le DNS est bloqué aussi. Autoriser d'abord la sortie vers CoreDNS sur le port 53, en UDP et en TCP (leçon 12.1).</p></details>
+  <details><summary>5. Les secrets Kubernetes sont-ils chiffrés ?</summary><p>Encodés en base64, pas chiffrés ; et stockés en clair dans etcd sans configuration de chiffrement au repos (mesuré, leçon 13).</p></details>
+  <details><summary>6. Je découvre un pod compromis. Premier geste ?</summary><p>Contenir (NetworkPolicy de quarantaine, <code>cordon</code>), préserver les preuves, puis faire tourner les secrets. Ne pas supprimer le pod en premier (leçon 16).</p></details>
+  <details><summary>7. Pourquoi passer un nouveau contrôle en <code>warn</code> ou <code>audit</code> avant <code>enforce</code> ?</summary><p>Pour mesurer ce qu'il casserait, et corriger avant de bloquer. Sinon, les équipes contournent (mission, P1 et P5).</p></details>
+  <details><summary>8. Quel est le risque d'un webhook d'admission en <code>failurePolicy: Fail</code> ?</summary><p>S'il tombe, plus aucun objet concerné ne peut être créé, parfois pas même les composants système. Le rendre hautement disponible, exclure <code>kube-system</code>, ou utiliser la validation native en CEL (mission, P6).</p></details>
+</section>
+
+<footer>
+  Cours « Sécurité des conteneurs et de Kubernetes : de zéro à expert » · Version 1.0 · 15/12/2026 · Indépendant de tout projet.
+  Sorties marquées « mesuré » : cluster local jetable k3s v1.34.13 dans Docker 29.5.3, secrets factices, supprimé après les mesures.
+  Incidents : sources publiques citées dans chaque carte. La mission de la partie G est fictive.
+  Voir aussi le <a href="docker-avance.html">cours Docker avancé</a>.
+</footer>
+</main>
+</div>
+</body>
+</html>
