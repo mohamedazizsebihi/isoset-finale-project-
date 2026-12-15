@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureShop — Plan d'APP-005 : émission d'événements par l'API</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#1c2330; --muted:#5b6678; --card:#f5f7fa; --line:#dde3ea;
+    --accent:#2563eb; --accent-soft:#e8effd; --ok:#15803d; --ok-soft:#e7f6ec;
+    --warn:#b45309; --warn-soft:#fdf3e4; --bad:#b91c1c; --bad-soft:#fdecec;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f141b; --fg:#e6ebf2; --muted:#9aa6b8; --card:#171e28; --line:#2a3441;
+      --accent:#60a5fa; --accent-soft:#16233a; --ok:#4ade80; --ok-soft:#12261a;
+      --warn:#fbbf24; --warn-soft:#2a2112; --bad:#f87171; --bad-soft:#2c1616;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  .layout{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
+  nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;
+    padding:24px 18px;border-right:1px solid var(--line);background:var(--card)}
+  nav h1{font-size:1.05rem;margin:0 0 4px}
+  nav p{margin:0 0 18px;color:var(--muted);font-size:.85rem}
+  nav a{display:block;padding:5px 10px;margin:1px 0;border-radius:6px;
+    color:var(--fg);text-decoration:none;font-size:.9rem}
+  nav a:hover{background:var(--accent-soft);color:var(--accent)}
+  nav .grp{margin:16px 0 4px;padding-left:10px;font-size:.72rem;text-transform:uppercase;
+    letter-spacing:.06em;color:var(--muted)}
+  main{padding:40px clamp(18px,4vw,56px);max-width:1120px}
+  header.hero{margin-bottom:32px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+  header.hero h1{font-size:2rem;margin:0 0 8px}
+  header.hero p{margin:0 0 8px;color:var(--muted);max-width:75ch}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .badge{font-size:.78rem;padding:3px 10px;border-radius:999px;
+    background:var(--accent-soft);color:var(--accent);border:1px solid var(--line)}
+  section{margin:48px 0;scroll-margin-top:16px}
+  h2{font-size:1.5rem;margin:0 0 6px;padding-top:6px}
+  h3{font-size:1.12rem;margin:28px 0 8px}
+  p{max-width:80ch}
+  p.lead{color:var(--muted);margin:0 0 16px}
+  .diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px;margin:14px 0 6px;overflow:auto;text-align:center}
+  .diagram pre.mermaid{margin:0;background:transparent;text-align:center;font-family:inherit;white-space:pre}
+  .caption{font-size:.85rem;color:var(--muted);margin:0 0 18px;text-align:center;max-width:none}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.92rem}
+  th,td{padding:8px 12px;border:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:var(--card);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;
+    background:var(--card);padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
+  pre.code{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    overflow:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:12px 0}
+  pre.code code{background:none;border:0;padding:0;font-size:inherit}
+  .box{border-left:4px solid var(--accent);background:var(--accent-soft);
+    padding:10px 16px;border-radius:0 8px 8px 0;margin:16px 0;max-width:none}
+  .box > strong:first-child{display:block;margin-bottom:2px}
+  .box.retenir{border-color:var(--ok);background:var(--ok-soft)}
+  .box.piege{border-color:var(--bad);background:var(--bad-soft)}
+  .box.decision{border-color:var(--warn);background:var(--warn-soft)}
+  .box ul{margin:4px 0 0;padding-left:20px}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:14px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h4{margin:0 0 6px;font-size:1rem}
+  .card p,.card ul{margin:0;color:var(--muted);font-size:.92rem}
+  .card ul{padding-left:18px}
+  .tag{display:inline-block;font-size:.76rem;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+  .tag.ok{background:var(--ok);color:var(--bg);border-color:var(--ok)}
+  .tag.wait{background:var(--warn-soft);color:var(--warn)}
+  ol.steps{padding-left:22px}
+  ol.steps li{margin:6px 0}
+  #mermaid-error{display:none;margin:0 0 24px}
+  footer{margin:60px 0 20px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:16px}
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+  }
+  @media print{ nav{display:none} .layout{display:block} .diagram{break-inside:avoid} }
+</style>
+<body>
+<div class="layout">
+
+<nav aria-label="Sommaire">
+  <h1>Plan d'APP-005</h1>
+  <p>Émission d'événements par l'API</p>
+  <div class="grp">Le ticket</div>
+  <a href="#ticket">Ce que demande le ticket</a>
+  <a href="#decisions">Décisions</a>
+  <div class="grp">Le cours</div>
+  <a href="#cours-pourquoi">1. Pourquoi des événements</a>
+  <a href="#cours-bloquant">2. Bloquant ou non bloquant</a>
+  <a href="#cours-file">3. Une file bornée et un seul envoyeur</a>
+  <a href="#cours-perte">4. Perdre un événement plutôt qu'une commande</a>
+  <a href="#cours-contrat">5. Le contrat avec le collector</a>
+  <a href="#cours-securite">6. Sécurité des événements</a>
+  <div class="grp">Le plan</div>
+  <a href="#conception">Conception</a>
+  <a href="#fichiers">Fichiers touchés</a>
+  <a href="#tests">Tests</a>
+  <a href="#criteres">Critères et preuves</a>
+  <a href="#etapes">Étapes de réalisation</a>
+  <a href="#hors">Hors périmètre</a>
+  <a href="#glossaire">Glossaire</a>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>APP-005 — Émission d'événements par l'API</h1>
+  <p>Ce document est à la fois le <strong>plan</strong> du ticket et un <strong>support de cours</strong>. Chaque choix est précédé de la notion qui le justifie.</p>
+  <p>Statut : <span class="tag ok">plan appliqué le 15/12/2026</span> · Priorité P1 · 3 points · Dépendances APP-001 et APP-004 <span class="tag wait">à vérifier (code fusionné, preuve du lab en attente)</span> · Branche <code>feat/APP-005-emission-evenements</code></p>
+  <div class="badges">
+    <span class="badge">FastAPI</span><span class="badge">httpx 0.29.0</span><span class="badge">queue + thread</span>
+    <span class="badge">collector-go</span><span class="badge">Prometheus</span><span class="badge">pytest</span>
+  </div>
+</header>
+
+<div id="mermaid-error" class="box piege" role="alert">
+  Les diagrammes n'ont pas pu être rendus (bibliothèque Mermaid inaccessible, probablement faute de connexion Internet).
+  Leur texte source reste lisible dans la page.
+</div>
+
+<section id="ticket">
+  <h2>Ce que demande le ticket</h2>
+  <p class="lead">Extrait de <code>docs/projet/ticket.md</code>, reformulé.</p>
+  <p>L'API envoie <code>LoginSucceeded</code>, <code>LoginFailed</code> et <code>OrderCreated</code> au service Go <code>collector</code> (APP-004),
+    <strong>sans bloquer la requête</strong> si le collector est indisponible, avec un délai court.
+    APP-001 a déjà posé l'interface <code>EventPublisher</code> et les trois appels (décision D8 : un journal structuré seulement) ; il reste l'envoi HTTP.</p>
+  <table>
+    <thead><tr><th>Critère d'acceptation</th><th>En une phrase</th></tr></thead>
+    <tbody>
+      <tr><td>Une panne du collector ne casse pas l'API.</td><td>Collector arrêté, lent ou en erreur : la connexion et la commande répondent comme d'habitude, et aussi vite.</td></tr>
+      <tr><td>Test d'intégration vérifiant l'incrémentation des compteurs.</td><td>L'API réelle parle au vrai collector (son image Docker), et <code>collector_events_total</code> augmente du bon nombre pour chaque type.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="decisions">
+  <h2>Décisions</h2>
+  <p class="lead">Proposées dans ce plan et appliquées dans la même Pull Request, à ta demande (« propose le plan et fait le »). Chacune peut être revue avant la fusion.</p>
+  <table>
+    <thead><tr><th>#</th><th>Décision</th><th>Alternative écartée</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td>Envoi <strong>désactivé</strong> tant que <code>SECURESHOP_COLLECTOR_URL</code> n'est pas défini ; le journal structuré d'APP-001 reste écrit dans tous les cas.</td><td>Collector obligatoire au démarrage.</td><td>Le collector n'est pas encore déployé (K8S-001) ; comme Redis (APP-008, D1), il ne doit jamais être une condition pour démarrer.</td></tr>
+      <tr><td>D2</td><td>Une <strong>file en mémoire bornée</strong> (1 000 événements) et <strong>un seul thread</strong> d'envoi par processus.</td><td><code>BackgroundTasks</code> de FastAPI, ou un envoi direct dans la requête.</td><td>L'envoi direct ajoute le délai du collector à chaque requête ; une tâche de fond par requête lance autant d'envois parallèles que de requêtes, et un collector lent bloquerait tous les threads de l'API. Voir les <a href="#cours-bloquant">leçons 2</a> et <a href="#cours-file">3</a>.</td></tr>
+      <tr><td>D3</td><td>File pleine : l'événement est <strong>abandonné et compté</strong> (<code>outcome="dropped"</code>). Pas de nouvel essai, pas de stockage sur disque.</td><td>Réessayer, ou attendre une place dans la file.</td><td>Attendre bloquerait la requête ; réessayer en boucle aggrave une panne. Les événements servent aux indicateurs, pas à l'audit : le journal structuré garde la trace. Voir la <a href="#cours-perte">leçon 4</a>.</td></tr>
+      <tr><td>D4</td><td>Délai de <strong>0,5 s</strong> par envoi (<code>SECURESHOP_COLLECTOR_TIMEOUT_SECONDS</code>, au plus 5 s).</td><td>Le délai par défaut de httpx (5 s).</td><td>Le collector répond en quelques millisecondes ; au-delà de 0,5 s il est malade. Le délai ne touche que le thread d'envoi, jamais le client.</td></tr>
+      <tr><td>D5</td><td>Client <code>httpx==0.29.0</code>, déjà verrouillé pour les tests, passé en dépendance d'exécution.</td><td><code>urllib</code> de la bibliothèque standard.</td><td>httpx garde la connexion ouverte entre deux envois, sépare les délais (connexion, lecture) et se teste sans réseau (<code>MockTransport</code>). <code>urlopen</code> accepte aussi <code>file://</code> (alerte Bandit B310).</td></tr>
+      <tr><td>D6</td><td>Un compteur <code>api_events_total{type, outcome}</code>, avec <code>outcome</code> parmi <code>sent</code>, <code>failed</code>, <code>dropped</code>.</td><td>Aucune métrique côté API.</td><td>Sans lui, une panne du collector est invisible : les événements disparaissent sans bruit. Neuf séries seulement (3 × 3), toutes créées à 0.</td></tr>
+      <tr><td>D7</td><td>Le test d'intégration lance la <strong>vraie image</strong> du collector (<code>apps/collector-go/Dockerfile</code>) : testcontainers en local, <code>docker run</code> dans le job python de la CI.</td><td>Un faux collector en Python.</td><td>Le critère demande les compteurs du collector : seul le vrai binaire prouve que le contrat JSON est accepté (champs stricts, horodatage RFC 3339).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="cours-pourquoi">
+  <h2>Leçon 1 — Pourquoi des événements</h2>
+  <p>Constat 1 de l'audit : un <strong>bourrage d'identifiants</strong> (credential stuffing) sur <code>/login</code> a compromis 312 comptes clients, avec, parmi les causes racines,
+    <strong>aucune alerte sur les échecs de connexion</strong>. L'exigence qui en découle : une métrique <code>LoginFailed</code> et une alerte.
+    Le collector (APP-004) transforme chaque événement en compteur Prometheus : <code>collector_events_total{type="LoginFailed"}</code>. Une alerte (K8S-006) peut alors dire « 200 échecs de connexion par minute ».</p>
+  <div class="cols">
+    <div class="card"><h4>L'API</h4><p>Sait ce qui se passe : une connexion réussit, échoue, une commande est créée.</p></div>
+    <div class="card"><h4>Le collector</h4><p>Compte, par type, et expose <code>/metrics</code>. Il ne connaît ni les utilisateurs ni la base.</p></div>
+    <div class="card"><h4>Prometheus et Grafana</h4><p>Gardent l'historique, tracent les courbes, déclenchent les alertes (K8S-006).</p></div>
+  </div>
+  <div class="box retenir"><strong>À retenir</strong>
+    Un événement dit <strong>ce qui s'est passé</strong>, pas à qui : un type et une heure. C'est assez pour un indicateur, et rien à protéger s'il fuit.</div>
+</section>
+
+<section id="cours-bloquant">
+  <h2>Leçon 2 — Bloquant ou non bloquant</h2>
+  <p>Envoyer l'événement <em>dans</em> la requête est le plus simple, et le pire : le client attend le collector. Si le collector met 5 s à ne pas répondre, chaque connexion prend 5 s,
+    et les threads de l'API s'épuisent. Une panne d'un service secondaire devient une panne de la boutique : c'est une <strong>panne en cascade</strong>.</p>
+  <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant A as API (requête)
+  participant F as File (1 000)
+  participant T as Thread d'envoi
+  participant K as collector
+  C->>A: POST /auth/login
+  A->>A: vérifie le mot de passe
+  A->>F: put_nowait(LoginSucceeded)
+  A-->>C: 200 + jeton
+  Note over A,C: la réponse part sans attendre le collector
+  T->>F: get()
+  T->>K: POST /events (délai 0,5 s)
+  alt 202
+    Note over T: api_events_total{outcome="sent"} + 1
+  else erreur, délai dépassé
+    Note over T: api_events_total{outcome="failed"} + 1
+  end
+  </pre></div>
+  <p class="caption">Figure 1 — La requête dépose l'événement et répond ; le thread d'envoi parle au collector, plus tard.</p>
+  <div class="box retenir"><strong>À retenir</strong>
+    Un service secondaire ne doit jamais être sur le chemin de la réponse. On <strong>découple</strong> : la requête dépose, un autre envoie.</div>
+</section>
+
+<section id="cours-file">
+  <h2>Leçon 3 — Une file bornée et un seul envoyeur</h2>
+  <p>Découpler ne suffit pas. Une file <strong>sans limite</strong> grossit tant que le collector est en panne, jusqu'à ce que le pod manque de mémoire et soit tué : on aurait déplacé la panne, pas supprimée.
+    Une file bornée a un coût mémoire connu : 1 000 événements de quelques centaines d'octets, moins d'un mégaoctet.</p>
+  <p>Un seul thread d'envoi, c'est au plus <strong>une</strong> connexion ouverte vers le collector par pod, quel que soit le trafic. Avec un thread par requête,
+    le Black Friday ouvrirait des centaines de connexions vers un collector qui n'a qu'une réplique.</p>
+  <table>
+    <thead><tr><th>Situation du collector</th><th>Ce que vit le client</th><th>Ce que fait le thread d'envoi</th></tr></thead>
+    <tbody>
+      <tr><td>Sain (quelques ms)</td><td>Rien</td><td>Vide la file au fil de l'eau</td></tr>
+      <tr><td>Arrêté (connexion refusée)</td><td>Rien</td><td>Échec immédiat, compté <code>failed</code></td></tr>
+      <tr><td>Muet (paquets perdus)</td><td>Rien</td><td>0,5 s par événement : la file se remplit, le surplus est compté <code>dropped</code></td></tr>
+      <tr><td>Revenu</td><td>Rien</td><td>Les envois repartent, une ligne « collector reachable again » dans le journal</td></tr>
+    </tbody>
+  </table>
+  <div class="box piege"><strong>Piège</strong>
+    Journaliser chaque échec d'envoi noierait les journaux pendant une panne (des milliers de lignes par minute). Le thread écrit <strong>un</strong> avertissement quand le collector tombe, et une ligne quand il revient ; le compteur, lui, compte tout.</div>
+</section>
+
+<section id="cours-perte">
+  <h2>Leçon 4 — Perdre un événement plutôt qu'une commande</h2>
+  <p>Toute file a un choix à faire quand elle est pleine : <strong>attendre</strong> (on bloque la requête, donc on casse l'API), ou <strong>jeter</strong>.
+    Pour un indicateur, jeter est le bon choix : une courbe à qui il manque quelques points reste juste ; une boutique qui ne répond plus ne l'est pas.</p>
+  <div class="cols">
+    <div class="card"><h4>Garanti</h4><ul><li>La connexion et la commande réussissent</li><li>Le journal structuré garde chaque événement</li><li>Chaque perte est comptée</li></ul></div>
+    <div class="card"><h4>Pas garanti</h4><ul><li>Que le collector reçoive tout</li><li>Les événements encore en file quand le pod est tué brutalement</li></ul></div>
+  </div>
+  <div class="box decision"><strong>Si un jour il faut tout garder</strong>
+    Pour de l'audit, une file de messages durable (SQS, ou une table « outbox » dans PostgreSQL relue par un autre processus) remplacerait cette file en mémoire. Ce n'est pas le besoin du ticket : il demande des compteurs.</div>
+  <p>À l'arrêt du pod (Kubernetes envoie SIGTERM), l'API vide la file pendant <strong>2 s au plus</strong> avant de s'arrêter : les derniers événements partent, sans retarder le redéploiement.</p>
+</section>
+
+<section id="cours-contrat">
+  <h2>Leçon 5 — Le contrat avec le collector</h2>
+  <p>Le collector est strict (APP-004) : il refuse un champ inconnu, un type inconnu, un horodatage qui n'est pas RFC 3339, un corps de plus de 64 Kio ou un autre <code>Content-Type</code>.
+    L'API envoie exactement ce qu'il attend :</p>
+<pre class="code"><code>POST /events HTTP/1.1
+Content-Type: application/json
+
+{"type": "LoginFailed", "occurred_at": "2026-12-15T10:00:00.123456Z"}
+
+HTTP/1.1 202 Accepted
+{"status": "accepted"}</code></pre>
+  <p>Tout autre code que 202 est un échec (compté <code>failed</code>) : un 400 veut dire que l'API et le collector ne parlent plus le même contrat, et le test d'intégration le verrait.</p>
+  <div class="box retenir"><strong>À retenir</strong>
+    Un test contre un faux collector prouve que l'API envoie ce qu'<em>on croit</em> que le collector attend. Seul le vrai binaire prouve qu'il l'accepte (décision D7).</div>
+</section>
+
+<section id="cours-securite">
+  <h2>Leçon 6 — Sécurité des événements</h2>
+  <table>
+    <thead><tr><th>Risque</th><th>Mesure</th><th>Où</th></tr></thead>
+    <tbody>
+      <tr><td>Fuite de données personnelles par les événements</td><td>Un type et une heure, rien d'autre : ni e-mail, ni IP, ni identifiant (déjà vrai depuis APP-001)</td><td><code>Event.to_payload()</code>, test dédié</td></tr>
+      <tr><td>URL du collector détournée (<code>file://</code>, autre schéma)</td><td>Seuls <code>http</code> et <code>https</code> sont acceptés ; une configuration invalide arrête le pod au démarrage</td><td><code>config.py</code></td></tr>
+      <tr><td>Faux événements envoyés au collector par un autre pod</td><td>Seule l'API joint le port 8081 du collector</td><td>NetworkPolicy, K8S-004</td></tr>
+      <tr><td>Collector lent qui épuise l'API</td><td>File bornée, un thread, délai de 0,5 s</td><td>Décisions D2 à D4</td></tr>
+      <tr><td>Perte silencieuse des événements</td><td><code>api_events_total{outcome}</code> ; alerte à écrire</td><td>D6, K8S-006</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="conception">
+  <h2>Conception</h2>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph pod["Pod api-python"]
+    R1["auth.py<br/>LoginSucceeded / LoginFailed"] --> P
+    R2["orders.py<br/>OrderCreated"] --> P
+    P["CollectorEventPublisher.publish()<br/>1. journal structuré<br/>2. put_nowait"] --> Q[("File bornée<br/>1 000")]
+    Q --> T["Thread d'envoi<br/>httpx, délai 0,5 s"]
+    T -. "api_events_total" .-> M["/metrics :9000"]
+  end
+  T -- "POST /events" --> K["collector :8081<br/>collector_events_total"]
+  </pre></div>
+  <p class="caption">Figure 2 — Les routes ne changent pas : elles appellent toujours <code>publish()</code>, comme depuis APP-001.</p>
+  <ul>
+    <li><code>app/events.py</code> gagne <code>CollectorEventPublisher</code> : <code>publish()</code> écrit le journal (comme <code>LoggingEventPublisher</code>) puis dépose l'événement dans la file, sans jamais attendre ; <code>close()</code> vide la file pendant 2 s au plus.</li>
+    <li><code>get_event_publisher()</code> lit le publieur de l'application (<code>app.state.events</code>) au lieu d'un objet global : chaque application de test a le sien, comme pour le cache.</li>
+    <li>Le <em>lifespan</em> de <code>main.py</code> crée le publieur HTTP si <code>collector_url</code> est défini, et le ferme à l'arrêt.</li>
+    <li><code>config.py</code> : <code>collector_url</code> (<code>http</code> ou <code>https</code>), <code>collector_timeout_seconds</code> (0,5 s), <code>event_queue_size</code> (1 000).</li>
+  </ul>
+</section>
+
+<section id="fichiers">
+  <h2>Fichiers touchés</h2>
+  <table>
+    <thead><tr><th>Fichier</th><th>Changement</th></tr></thead>
+    <tbody>
+      <tr><td><code>apps/api-python/app/events.py</code></td><td><code>CollectorEventPublisher</code>, <code>get_event_publisher</code> lu sur l'application.</td></tr>
+      <tr><td><code>apps/api-python/app/config.py</code></td><td>Trois réglages du collector.</td></tr>
+      <tr><td><code>apps/api-python/app/metrics.py</code></td><td>Compteur <code>api_events_total{type, outcome}</code>.</td></tr>
+      <tr><td><code>apps/api-python/app/main.py</code></td><td>Création et fermeture du publieur dans le <em>lifespan</em>.</td></tr>
+      <tr><td><code>apps/api-python/pyproject.toml</code>, <code>uv.lock</code></td><td><code>httpx==0.29.0</code> passe des dépendances de test aux dépendances d'exécution.</td></tr>
+      <tr><td><code>apps/api-python/tests/test_events.py</code>, <code>tests/conftest.py</code></td><td>Tests unitaires (faux transport) et test d'intégration avec la vraie image du collector.</td></tr>
+      <tr><td><code>.github/workflows/ci.yml</code></td><td>Job python : construction et lancement du collector avant les tests, <code>TEST_COLLECTOR_URL</code>.</td></tr>
+      <tr><td>README de l'API, <code>docs/backlog-status.md</code>, modèle de menaces</td><td>Configuration, statut, risque « perte silencieuse des événements ».</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="tests">
+  <h2>Tests</h2>
+  <p class="lead">Les tests unitaires utilisent un faux transport httpx (aucun réseau) ; le test d'intégration lance la vraie image du collector.</p>
+  <table>
+    <thead><tr><th>Test</th><th>Ce qu'il prouve</th></tr></thead>
+    <tbody>
+      <tr><td><code>test_events_increment_the_collector_counters</code></td><td>Intégration : inscription, échec de connexion, connexion et commande sur l'API, puis <code>collector_events_total</code> du vrai collector augmente de 1 pour chacun des trois types.</td></tr>
+      <tr><td><code>test_api_works_when_the_collector_is_down</code></td><td>Collector arrêté : connexion 200, commande 201, échecs comptés dans <code>api_events_total</code> sur le port 9000.</td></tr>
+      <tr><td><code>test_publish_does_not_wait_for_a_slow_collector</code></td><td>Collector bloqué : <code>publish()</code> rend la main tout de suite.</td></tr>
+      <tr><td><code>test_full_queue_drops_and_counts</code></td><td>File pleine : l'événement est abandonné et compté, sans erreur.</td></tr>
+      <tr><td><code>test_payload_matches_the_collector_contract</code></td><td><code>POST /events</code>, <code>application/json</code>, exactement <code>type</code> et <code>occurred_at</code>.</td></tr>
+      <tr><td><code>test_rejected_event_is_counted_as_failed</code></td><td>Un 400 du collector est un échec compté, pas une exception.</td></tr>
+      <tr><td><code>test_failures_are_logged_once_per_outage</code></td><td>Un avertissement par panne, pas un par événement.</td></tr>
+      <tr><td><code>test_close_sends_pending_events</code></td><td>À l'arrêt, la file est vidée.</td></tr>
+      <tr><td><code>test_structured_log_is_kept</code></td><td>Le journal d'APP-001 est toujours écrit.</td></tr>
+      <tr><td><code>test_collector_disabled_without_url</code>, <code>test_collector_url_must_be_http</code></td><td>Sans configuration, rien ne change ; une URL <code>file://</code> est refusée au démarrage.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="criteres">
+  <h2>Critères et preuves</h2>
+  <table>
+    <thead><tr><th>Critère</th><th>Preuve</th><th>Qui</th></tr></thead>
+    <tbody>
+      <tr><td>Une panne du collector ne casse pas l'API</td><td><code>test_api_works_when_the_collector_is_down</code>, <code>test_publish_does_not_wait_for_a_slow_collector</code>, <code>test_full_queue_drops_and_counts</code></td><td>Agent</td></tr>
+      <tr><td>Test d'intégration des compteurs</td><td><code>test_events_increment_the_collector_counters</code>, vert en local (testcontainers) et en CI (image construite dans le job)</td><td>Agent</td></tr>
+      <tr><td>Même chose dans le lab</td><td>Arrêter le collector (<code>kubectl scale --replicas=0</code>), se connecter, vérifier la réponse et <code>api_events_total{outcome="failed"}</code></td><td>Toi, après K8S-001</td></tr>
+    </tbody>
+  </table>
+  <div class="box decision"><strong>Statut attendu</strong>
+    Les deux critères se prouvent en CI. Comme APP-001 à APP-008 (décision D4), le ticket passe à <strong>à vérifier</strong> après la fusion, jusqu'au déploiement de l'API et du collector dans le cluster (K8S-001).</div>
+</section>
+
+<section id="etapes">
+  <h2>Étapes de réalisation</h2>
+  <ol class="steps">
+    <li>Passer <code>httpx==0.29.0</code> en dépendance d'exécution ; réglages du collector dans <code>config.py</code>.</li>
+    <li>Écrire <code>CollectorEventPublisher</code> et ses tests unitaires (faux transport).</li>
+    <li>Compteur <code>api_events_total</code>, branchement dans le <em>lifespan</em>, <code>get_event_publisher</code> lu sur l'application.</li>
+    <li>Fixture du collector (testcontainers ou <code>TEST_COLLECTOR_URL</code>) et test d'intégration ; test « collector arrêté ».</li>
+    <li>CI : construire et lancer le collector dans le job python.</li>
+    <li>Contrôles locaux : ruff, pytest et couverture, Bandit, pre-commit, gitleaks.</li>
+    <li>Documentation : README, modèle de menaces, suivi du backlog.</li>
+    <li>Pull Request, CI verte, fusion.</li>
+  </ol>
+  <p>Commandes à lancer par toi : <strong>aucune</strong> pour la fusion. La preuve du lab vient avec K8S-001 (manifeste du collector et variable <code>SECURESHOP_COLLECTOR_URL=http://collector:8081</code>).</p>
+</section>
+
+<section id="hors">
+  <h2>Hors périmètre</h2>
+  <table>
+    <thead><tr><th>Sujet</th><th>Ticket</th></tr></thead>
+    <tbody>
+      <tr><td>Déploiement du collector, Service <code>collector:8081</code>, variable dans le Deployment de l'API</td><td>K8S-001</td></tr>
+      <tr><td>NetworkPolicy : seule l'API joint le collector</td><td>K8S-004</td></tr>
+      <tr><td>Alertes (pic de <code>LoginFailed</code>, événements perdus), tableau de bord</td><td>K8S-006</td></tr>
+      <tr><td>Livraison garantie (outbox, file durable)</td><td>Non fait : décision D3, leçon 4</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="glossaire">
+  <h2>Glossaire</h2>
+  <table>
+    <tbody>
+      <tr><th>Événement</th><td>Fait daté (« une connexion a échoué »), sans donnée personnelle.</td></tr>
+      <tr><th>Panne en cascade</th><td>La panne d'un service secondaire qui fait tomber le service principal qui l'attend.</td></tr>
+      <tr><th>File bornée</th><td>File d'attente à taille maximale : quand elle est pleine, on refuse au lieu de grossir.</td></tr>
+      <tr><th>Découplage</th><td>Celui qui produit l'événement n'attend pas celui qui le transmet.</td></tr>
+      <tr><th>Outbox</th><td>Table où l'on écrit l'événement dans la même transaction que la donnée, relue ensuite par un autre processus : la livraison devient garantie.</td></tr>
+      <tr><th>Contrat</th><td>Format exact accepté par un service (champs, types, codes de retour).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  Plan d'APP-005 · Version 1.0 · 15/12/2026 · Sources : <code>docs/projet/ticket.md</code> (APP-005, APP-004, K8S-001, K8S-004, K8S-006), <code>docs/projet/architecture.html</code> (section 9),
+  code de <code>apps/api-python</code> après APP-008 et de <code>apps/collector-go</code> (contrat de <code>/events</code>).
+</footer>
+</main>
+</div>
+
+<script>
+  (function () {
+    var errorBox = document.getElementById('mermaid-error');
+    function showError(e) {
+      console.error('Rendu Mermaid impossible :', e);
+      if (errorBox) { errorBox.style.display = 'block'; }
+    }
+    function render() {
+      var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      window.mermaid.initialize({
+        startOnLoad: false,
+        theme: dark ? 'dark' : 'default',
+        securityLevel: 'strict',
+        flowchart: { htmlLabels: true, curve: 'basis' }
+      });
+      window.mermaid.run({ querySelector: 'pre.mermaid' }).catch(showError);
+    }
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js';
+    s.integrity = 'sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2';
+    s.crossOrigin = 'anonymous';
+    s.onload = function () { try { render(); } catch (e) { showError(e); } };
+    s.onerror = function () { showError('bibliothèque non chargée'); };
+    document.head.appendChild(s);
+  })();
+</script>
+</body>
+</html>
