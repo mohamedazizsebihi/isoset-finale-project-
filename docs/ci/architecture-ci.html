@@ -107,7 +107,7 @@
   <h1>Architecture de la CI de SecureShop</h1>
   <p>Deux workflows GitHub Actions contrôlent chaque Pull Request et chaque fusion sur <code>main</code> :
     <strong>repo-checks</strong> (hooks et secrets, depuis LAB-001) et <strong>ci</strong> (qualité et tests par technologie, CI-001).
-    Trois de leurs jobs sont exigés par la protection de <code>main</code>. Aucun ne reçoit d'identifiant AWS : la CI ne crée jamais rien dans le cloud (ADR-23).</p>
+    Trois de leurs jobs sont exigés par la protection de <code>main</code>. Aucun ne reçoit d'identifiant AWS : la CI ne crée jamais rien dans le cloud (ADR-23). Avec CI-003, seul un job de publication, sur <code>main</code>, poussera les images sur ECR par OIDC (ADR-24).</p>
   <div class="badges">
     <span class="badge">GitHub Actions</span><span class="badge">pre-commit</span><span class="badge">gitleaks</span>
     <span class="badge">ruff</span><span class="badge">pytest</span><span class="badge">PostgreSQL</span>
@@ -426,7 +426,7 @@ flowchart LR
   <div class="jobwhy">
     <div class="jw-row"><div class="jw-k">À quoi il sert</div><div class="jw-v">Vérifier les <strong>images Docker</strong> de l'API et du collecteur : le Dockerfile est correct, l'image se construit, elle ne contient aucune CVE critique et elle tourne sans root.</div></div>
     <div class="jw-row"><div class="jw-k">Pourquoi on l'a créé</div><div class="jw-v">Ce qui part en production, c'est l'image, pas le code seul : elle embarque un système, des bibliothèques et des réglages. Les critères d'APP-006 (Hadolint sans erreur, aucune CVE critique, conteneur non root) doivent être prouvés à chaque changement, pas une seule fois à la main.</div></div>
-    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Une image de base vulnérable, un <code>USER</code> oublié ou un fichier de secrets copié dans l'image partiraient vers GHCR puis vers le cluster sans que personne le voie.</div></div>
+    <div class="jw-row"><div class="jw-k">Sans lui</div><div class="jw-v">Une image de base vulnérable, un <code>USER</code> oublié ou un fichier de secrets copié dans l'image partiraient vers ECR puis vers le cluster sans que personne le voie.</div></div>
     <div class="jw-row"><div class="jw-k">Quand il tourne</div><div class="jw-v">Dès qu'un <code>Dockerfile</code> existe dans <code>apps/</code> (depuis APP-006).</div></div>
   </div>
   <table class="why">
@@ -434,7 +434,7 @@ flowchart LR
     <tbody>
       <tr><td>Outils en conteneurs épinglés par digest</td><td>Hadolint v2.16.1 et Trivy 0.77.0 tournent dans leurs images officielles.</td><td>Même version qu'en local, rien à installer sur le runner ; un digest ne peut pas être redirigé vers une autre image.</td></tr>
       <tr><td>Hadolint</td><td>Analyse les deux Dockerfiles.</td><td>Il refuse les erreurs classiques : image non épinglée, <code>ADD</code> au lieu de <code>COPY</code>, cache d'<code>apt</code> laissé dans l'image.</td></tr>
-      <tr><td><code>docker build</code></td><td>Construit les deux images, sans les publier.</td><td>Prouve que les images se construisent depuis le code relu. La publication sur GHCR, avec <code>packages: write</code>, viendra avec CI-003 dans un job séparé.</td></tr>
+      <tr><td><code>docker build</code></td><td>Construit les deux images, sans les publier.</td><td>Prouve que les images se construisent depuis le code relu. La publication sur ECR, par le rôle OIDC <code>ci-publish</code> (<code>id-token: write</code>), viendra avec CI-003 dans un job séparé, sur <code>main</code> seulement (ADR-24).</td></tr>
       <tr><td>Rapports Trivy (toutes sévérités)</td><td>Écrit un rapport JSON par image, avec un cache de la base de CVE partagé.</td><td>Seules les CVE critiques bloquent, mais les hautes doivent rester visibles pour être suivies (décision D5 d'APP-006). La base n'est téléchargée qu'une fois.</td></tr>
       <tr><td>Trivy <code>--config security/trivy-image.yaml</code></td><td>Cherche les CVE connues dans les paquets de l'image.</td><td>Une seule CVE critique fait échouer le job. Le seuil est écrit une seule fois dans ce fichier, que le canari du job <code>gates</code> lit aussi.</td></tr>
       <tr><td>Test de fumée</td><td>Lance les images en lecture seule, sans capacités, et lit l'UID réel des processus.</td><td>Un <code>USER</code> dans le Dockerfile ne prouve rien tant que le conteneur n'a pas tourné ; le test lance aussi les migrations depuis l'image.</td></tr>
@@ -612,7 +612,7 @@ flowchart LR
   <div class="diagram"><pre class="mermaid">
 flowchart LR
   c1["CI-001 · fait<br/>qualité et tests"] --> c2["CI-002 · fait<br/>scans bloquants<br/>Bandit, Semgrep, Checkov,<br/>Hadolint, Trivy"]
-  c2 --> c3["CI-003<br/>build, publication GHCR par digest,<br/>déploiement dans k3d du runner"]
+  c2 --> c3["CI-003<br/>build, k3d image import, tests dans k3d,<br/>puis envoi sur ECR par OIDC (main)"]
   c3 --> c4["CI-004<br/>promotion vers dev<br/>OIDC et approbation manuelle"]
   </pre></div>
   <p class="caption">Figure 6 — Feuille de route de la CI.</p>
@@ -621,15 +621,15 @@ flowchart LR
     <tbody>
       <tr><td>APP-006 <span class="tag req">fait</span></td><td>Job <code>images</code> : Hadolint, build, Trivy bloquant sur les CVE critiques, test de fumée non root</td><td>Une image vulnérable ou lancée en root ne passe plus la CI.</td></tr>
       <tr><td>CI-002 <span class="tag req">fait</span></td><td>Jobs <code>sast</code> (Bandit, Semgrep, Checkov, Trivy config) et <code>gates</code> (canaris) ; rapports publiés comme artefacts</td><td>Une CVE critique ou un secret factice fait échouer le pipeline, et les canaris le prouvent à chaque run.</td></tr>
-      <tr><td>CI-003 <span class="tag next">à faire</span></td><td>Images taguées par SHA, publiées sur GHCR, déployées dans un cluster k3d éphémère du runner</td><td>Seul le job de publication reçoit <code>packages: write</code> ; les tests dynamiques ne visent que le cluster du runner.</td></tr>
-      <tr><td>CI-004 <span class="tag next">à faire</span></td><td>Promotion du même digest vers <code>dev</code></td><td>Seul workflow à toucher AWS : rôle OIDC limité au dépôt et à l'environnement <code>dev</code>, approbation du formateur, aucune clé stockée.</td></tr>
+      <tr><td>CI-003 <span class="tag next">à faire</span></td><td>Images taguées par SHA, importées dans un cluster k3d éphémère du runner (<code>k3d image import</code>) et testées ; puis, sur <code>main</code> et si tout est vert, poussées sur ECR privé (tags immuables, scan à l'envoi), dans l'état Terraform <code>registry</code> (ADR-24)</td><td>Seul le job de publication reçoit <code>id-token: write</code>, pour le rôle OIDC <code>ci-publish</code> (créé par ID-004) : confiance limitée au dépôt et à la branche <code>main</code>, droits limités à l'envoi sur les deux dépôts ECR, aucune clé stockée. Les tests dynamiques ne visent que le cluster du runner.</td></tr>
+      <tr><td>CI-004 <span class="tag next">à faire</span></td><td>Promotion du même digest vers <code>dev</code></td><td>Seul workflow à déployer sur AWS : rôle OIDC limité au dépôt et à l'environnement <code>dev</code>, approbation du formateur, aucune clé stockée. Les nœuds tirent l'image d'ECR avec le rôle de leur instance (<code>ecr-credential-provider</code>).</td></tr>
     </tbody>
   </table>
 </section>
 
 <footer>
-  Architecture de la CI de SecureShop · Version 1.5 · 14/12/2026 · Sources : <code>.github/workflows/ci.yml</code>, <code>.github/workflows/repo-checks.yml</code>,
-  réglages de protection de <code>main</code> relevés sur GitHub, <code>docs/projet/ticket.md</code> (CI-001 à CI-004).
+  Architecture de la CI de SecureShop · Version 1.6 · 15/12/2026 (publication sur ECR, ADR-24) · Sources : <code>.github/workflows/ci.yml</code>, <code>.github/workflows/repo-checks.yml</code>,
+  réglages de protection de <code>main</code> relevés sur GitHub, <code>docs/projet/ticket.md</code> (CI-001 à CI-004), <code>docs/adr/ADR-24-haute-disponibilite.md</code>.
 </footer>
 </main>
 </div>

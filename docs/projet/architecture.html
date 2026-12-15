@@ -238,10 +238,11 @@ flowchart TB
 <!-- =============================== ARCHITECTURE =============================== -->
 <section id="vue-ensemble">
   <h2>2. Architecture globale</h2>
-  <p class="lead">Un utilisateur atteint l'application via Cloudflare (DNS, CDN, WAF) si un domaine existe, puis un reverse proxy Nginx durci (edge).
-    Le trafic traverse l'ingress du cluster Kubernetes, jusqu'à l'API Python et au collecteur Go. Un conteneur Redis
+  <p class="lead">Un utilisateur atteint l'application via Cloudflare (DNS, CDN, WAF) si un domaine existe, puis un Application Load Balancer (ALB) public
+    et l'un des deux reverse proxies Nginx durcis (edges), en Auto Scaling sur deux zones et en subnets privés.
+    Le trafic traverse l'ingress du cluster Kubernetes (trois serveurs k3s et un agent), jusqu'à l'API Python et au collecteur Go. Un conteneur Redis
     sert de cache. La base PostgreSQL tourne en conteneur dans le cluster, en subnet privé, sans adresse publique.
-    Tout tient dans un seul compte AWS sur l'offre gratuite « Free plan », sans AWS Organizations (ADR-23).</p>
+    Tout tient dans un seul compte AWS sur l'offre gratuite « Free plan », sans AWS Organizations (ADR-23) ; l'entrée, la sortie Internet et le control plane sont redondés sur deux zones (ADR-24).</p>
 
   <div class="diagram">
 <pre class="mermaid">
@@ -254,16 +255,22 @@ flowchart TB
   subgraph AWS["AWS - compte unique Free plan, environnement dev"]
     subgraph VPC["VPC 10.20.0.0/16"]
       subgraph PUB["Subnets publics 10.20.0.0/24 et 10.20.1.0/24"]
-        edge["EC2 edge-nginx t3.small<br/>Nginx TLS, rate limit<br/>durci par Ansible<br/>accepte seulement Cloudflare,<br/>ou l'IP d'admin sans domaine"]
-        bastion["EC2 bastion t3.micro<br/>aussi instance NAT<br/>SSH par clé uniquement"]
+        alb["ALB internet-facing, zones a et b<br/>HTTPS 443, certificat importé dans ACM<br/>TLS mutuel verify : Origin Pull Cloudflare,<br/>ou CA de test sans domaine<br/>sg-alb : IP Cloudflare, ou IP d'admin"]
+        nata["NAT Gateway zone a<br/>Elastic IP"]
+        natb["NAT Gateway zone b<br/>Elastic IP"]
+        bastion["EC2 bastion t3.micro, zone a<br/>SSH de secours par clé<br/>plus d'instance NAT"]
       end
       subgraph APP["Subnets privés app 10.20.10.0/24 et 10.20.11.0/24"]
-        subgraph K8S["Cluster k3s - un serveur et un agent t3.small"]
+        subgraph ASG["Auto Scaling edge-nginx - 2 à 3 t3.small sur 2 zones"]
+          edgea["edge-nginx zone a<br/>Nginx, rate limit, proxy_cache<br/>ansible-pull au démarrage"]
+          edgeb["edge-nginx zone b<br/>Nginx, rate limit, proxy_cache<br/>ansible-pull au démarrage"]
+        end
+        subgraph K8S["Cluster k3s - 3 serveurs etcd embarqué en zones a, b, a et 1 agent en zone b, t3.small"]
           ing["Traefik"]
           api["api-python<br/>FastAPI"]
           col["collector-go"]
           redis[("Redis<br/>conteneur de cache")]
-          pg[("PostgreSQL<br/>conteneur, StatefulSet")]
+          pg[("PostgreSQL<br/>conteneur, StatefulSet<br/>une réplique épinglée en zone a")]
           prom["Prometheus, Alertmanager<br/>et Grafana optionnel"]
         end
       end
@@ -271,15 +278,18 @@ flowchart TB
         rds[("RDS PostgreSQL<br/>module optionnel<br/>désactivé par défaut")]
       end
     end
-    s3[("S3<br/>tfstate, logs<br/>et sauvegardes PostgreSQL")]
+    s3[("S3<br/>tfstate, logs, sauvegardes PostgreSQL<br/>et snapshots etcd")]
+    ecr["ECR privé, état registry<br/>secureshop-api, secureshop-collector<br/>tags immuables, scan à l'envoi"]
     iam["IAM<br/>rôles fédérés SAML<br/>moindre privilège"]
     cw["CloudWatch Logs"]
   end
-  ghcr["GHCR<br/>images publiques<br/>référencées par digest"]
   user -->|HTTPS| cfwaf
   cfwaf --> cfcdn
-  cfcdn -->|HTTPS, Origin Pull authentifié| edge
-  edge -->|HTTP interne| ing
+  cfcdn -->|HTTPS, Origin Pull authentifié| alb
+  alb -->|HTTPS 443, rechiffrement| edgea
+  alb -->|HTTPS 443, rechiffrement| edgeb
+  edgea -->|port de l'ingress| ing
+  edgeb -->|port de l'ingress| ing
   ing --> api
   api -->|événements HTTP| col
   api -->|TCP 5432| pg
@@ -287,28 +297,30 @@ flowchart TB
   api -->|cache-aside, TCP 6379| redis
   prom -.->|scrape metrics| api
   prom -.->|scrape metrics| col
-  bastion -.->|SSH 22| edge
+  bastion -.->|SSH 22, secours| ASG
   bastion -.->|kubectl, ou Session Manager| K8S
-  K8S -.->|pull images publiques, sans identifiant| ghcr
-  K8S -.->|pg_dump toutes les 15 min, rôle de l'instance| s3
-  APP -.->|sortie Internet par le bastion-NAT| bastion
-  edge -.->|logs| cw
+  K8S -.->|pull par ecr-credential-provider, rôle de l'instance| ecr
+  K8S -.->|pg_dump toutes les 15 min, snapshots etcd toutes les 6 h| s3
+  APP -.->|sortie Internet, subnet app a| nata
+  APP -.->|sortie Internet, subnet app b| natb
+  ASG -.->|logs| cw
 </pre>
   </div>
   <p class="caption">Figure 2 — Architecture AWS et flux principaux (trait plein : trafic applicatif ; pointillé : administration, supervision, dépendances).</p>
 
   <div class="cols">
     <div class="card"><h4>Terraform</h4>
-      <ul><li>VPC, subnets, routes, instance NAT sur le bastion</li><li>Security groups, IAM</li><li>EC2 et cluster k3s ; module RDS optionnel, désactivé par défaut</li><li>Cloudflare : DNS, WAF, règles de cache, si un domaine existe</li><li>Backend S3 avec verrouillage natif (<code>use_lockfile</code>), un état par environnement : <code>lab</code> et <code>dev</code></li></ul></div>
+      <ul><li>VPC, subnets, une NAT Gateway par zone et ses routes</li><li>Security groups, IAM</li><li>ALB, Auto Scaling des edges, bastion, cluster k3s (trois serveurs, un agent) ; module RDS optionnel, désactivé par défaut</li><li>Cloudflare : DNS, WAF, règles de cache, si un domaine existe</li><li>Backend S3 avec verrouillage natif (<code>use_lockfile</code>), un état par environnement : <code>lab</code> et <code>dev</code>, plus l'état permanent <code>registry</code> (dépôts ECR)</li></ul></div>
     <div class="card"><h4>Ansible</h4>
-      <ul><li>Durcissement Linux (SSH, pare-feu, sysctl)</li><li>Nginx, fail2ban, auditd</li><li>Rôles idempotents testés (Molecule)</li></ul></div>
+      <ul><li>Durcissement Linux (SSH, pare-feu, sysctl)</li><li>Nginx, fail2ban, auditd</li><li>Rôles idempotents testés (Molecule)</li><li><code>ansible-pull</code> au démarrage des edges, inventaire dynamique <code>aws_ec2</code> pour les autres serveurs</li></ul></div>
     <div class="card"><h4>Kubernetes</h4>
       <ul><li>Deployments, Services, Ingress</li><li>NetworkPolicies, RBAC, PSA</li><li>HPA, Prometheus, Grafana</li><li>Redis en conteneur (cache)</li></ul></div>
     <div class="card"><h4>Cloudflare</h4>
       <ul><li>Plan gratuit, si un domaine existe</li><li>DNS proxifié, CDN, cache edge</li><li>WAF et rate limiting</li><li>Origine verrouillée sur ses IP</li></ul></div>
   </div>
-<div class="note warn"><strong>Limites assumées :</strong> un seul edge, un seul bastion-NAT et un seul serveur k3s, dans une seule zone, sont des points uniques de défaillance, acceptables pour la formation mais incompatibles avec l'objectif de 99,5 % de disponibilité du scénario.
-  Variante de production, présentée au comité et non déployée : edge dans un groupe Auto Scaling sur deux zones (ou ALB), trois serveurs k3s, une NAT Gateway par zone, RDS Multi-AZ, ECR, AWS Organizations avec un compte par environnement, IAM Identity Center avec SCIM (voir ADR-19 et ADR-23).</div>
+<div class="note warn"><strong>Limites assumées (ADR-24) :</strong> l'entrée (ALB et deux edges en Auto Scaling), la sortie Internet (une NAT Gateway par zone) et le control plane (trois serveurs k3s) survivent à la perte d'un edge, d'une NAT Gateway ou d'un serveur.
+  Restent : PostgreSQL en conteneur, une seule réplique épinglée en zone a, dernier point unique de défaillance ; un seul compte AWS pour <code>lab</code> et <code>dev</code> ; la perte de la zone a, qui porte deux serveurs sur trois, fait perdre le quorum etcd (les pods déjà lancés continuent de servir, mais le cluster n'accepte plus de changement).
+  L'objectif de 99,5 % de disponibilité reste un objectif de la variante de production, présentée au comité et non déployée : AWS Organizations avec un compte par environnement, IAM Identity Center avec SCIM, RDS Multi-AZ, trois serveurs k3s sur trois zones ou EKS, AWS WAF si Cloudflare n'est pas retenu (voir ADR-19, ADR-23 et ADR-24).</div>
 </section>
 
 <section id="reseau">
@@ -319,9 +331,9 @@ flowchart TB
 <pre class="mermaid">
 flowchart TB
   A["Couche 1 - Cloudflare<br/>DDoS, WAF, rate limiting, bots, TLS public, CDN"]
-  B["Couche 2 - Périmètre AWS<br/>SG limités aux IP Cloudflare ou à l'IP d'admin, permission boundary, SSH via bastion ou Session Manager"]
+  B["Couche 2 - Périmètre AWS<br/>ALB avec TLS mutuel et Origin Pull authentifié, sg-alb limité aux IP Cloudflare ou à l'IP d'admin,<br/>edges et nœuds sans IPv4 publique, permission boundary, SSH via bastion ou Session Manager"]
   C["Couche 3 - Hôte Linux<br/>SSH durci, nftables, fail2ban, auditd, mises à jour"]
-  D["Couche 4 - Edge Nginx<br/>TLS 1.2+, headers, rate limiting, Origin Pull authentifié"]
+  D["Couche 4 - Edges Nginx en subnet privé<br/>rechiffrement TLS, headers, rate limiting sur l'IP réelle du client"]
   E["Couche 5 - Cluster<br/>RBAC, Pod Security, NetworkPolicy, Kyverno"]
   F["Couche 6 - Application<br/>JWT, validation Pydantic, hachage argon2, contrôle d'accès"]
   G["Couche 7 - Données et cache<br/>PostgreSQL en subnet privé sur volume EBS chiffré, Redis authentifié et isolé, secrets, sauvegardes"]
@@ -335,25 +347,26 @@ flowchart TB
     <thead><tr><th>Réseau</th><th>CIDR</th><th>Contenu</th><th>Route Internet</th></tr></thead>
     <tbody>
       <tr><td>VPC</td><td><code>10.20.0.0/16</code></td><td>Espace global du projet</td><td>—</td></tr>
-      <tr><td>Publics A / B</td><td><code>10.20.0.0/24</code>, <code>10.20.1.0/24</code></td><td>edge-nginx, bastion (aussi instance NAT)</td><td>Oui (Internet Gateway)</td></tr>
-      <tr><td>Privés « app » A / B</td><td><code>10.20.10.0/24</code>, <code>10.20.11.0/24</code></td><td>Nœuds k3s (serveur et agent), avec PostgreSQL et Redis en conteneur</td><td>Sortie seulement, par le bastion-NAT (route <code>0.0.0.0/0</code> vers son interface réseau)</td></tr>
+      <tr><td>Publics A / B</td><td><code>10.20.0.0/24</code>, <code>10.20.1.0/24</code></td><td>ALB (deux zones), une NAT Gateway par zone avec son Elastic IP, bastion (zone a)</td><td>Oui (Internet Gateway)</td></tr>
+      <tr><td>Privés « app » A / B</td><td><code>10.20.10.0/24</code>, <code>10.20.11.0/24</code></td><td>Edges Nginx (Auto Scaling, un par zone au minimum) et nœuds k3s (trois serveurs en zones a, b, a, un agent en zone b), avec PostgreSQL et Redis en conteneur</td><td>Sortie seulement, par la NAT Gateway de sa zone (route <code>0.0.0.0/0</code> de la table de routage du subnet)</td></tr>
       <tr><td>Privés « data » A / B</td><td><code>10.20.20.0/24</code>, <code>10.20.21.0/24</code></td><td>Réservés au module RDS optionnel, désactivé par défaut</td><td>Aucune</td></tr>
     </tbody>
   </table>
 
   <p class="lead">L'environnement <code>lab</code> reprend la même topologie avec le CIDR <code>10.30.0.0/16</code>, dans le même compte AWS ; il n'est jamais relié à <code>dev</code> (ni peering, ni route).
-    Dans les deux environnements, le cluster k3s vit en subnet privé « app », sans IPv4 publique, et sort vers Internet par le bastion-NAT : il n'y a aucune NAT Gateway.
-    Les instances sont dans une seule zone, car le trafic entre zones est facturé. Dans le lab, les ports 80 et 443 de l'edge ne sont ouverts qu'à l'IP d'administration.</p>
-  <div class="note warn"><strong>Bastion-NAT :</strong> le bastion a le <em>source/dest check</em> désactivé et une règle <code>iptables</code> MASQUERADE posée par Ansible.
-    Compromis assumé : compromettre le bastion donne aussi la main sur la sortie Internet du cluster. Variante de production : une NAT Gateway par zone.</div>
+    Dans les deux environnements, les edges et le cluster k3s vivent en subnets privés « app », sans IPv4 publique, et sortent vers Internet par la NAT Gateway de leur zone ; les subnets « data » n'ont aucune route vers Internet.
+    Les instances sont réparties sur les zones a et b ; le trafic entre zones est facturé (environ 0,01 $ par Go dans chaque sens). Dans le lab, les ports 80 et 443 de l'ALB ne sont ouverts qu'à l'IP d'administration.</p>
+  <div class="note"><strong>Bastion (ADR-24) :</strong> le bastion n'est plus une instance NAT : <em>source/dest check</em> réactivé, aucune règle <code>iptables</code> MASQUERADE, aucun trafic entrant depuis les subnets privés.
+    Il reste un t3.micro en subnet public a, point d'entrée SSH de secours ; l'administration normale passe par Session Manager. Sa compromission ne donne plus la sortie Internet du cluster.</div>
 
   <h3>Règles des security groups</h3>
   <table>
     <thead><tr><th>Groupe</th><th>Entrée autorisée</th><th>Sortie</th></tr></thead>
     <tbody>
-      <tr><td><code>sg-bastion</code></td><td>TCP 22 depuis les IP d'administration uniquement ; TCP 80 et 443 depuis les subnets privés « app » (rôle d'instance NAT)</td><td>TCP 22 vers <code>sg-edge</code> et <code>sg-k8s</code>, TCP 6443 vers <code>sg-k8s</code> (API du cluster) ; 80 et 443 vers Internet pour les mises à jour, Session Manager et le trafic relayé des nœuds k3s</td></tr>
-      <tr><td><code>sg-edge</code></td><td><code>dev</code> avec un domaine : TCP 443 depuis les plages IP Cloudflare uniquement, port 80 fermé car la redirection est faite par Cloudflare ; <code>dev</code> sans domaine et <code>lab</code> : TCP 80 et 443 depuis l'IP d'administration, la redirection étant faite par Nginx ; TCP 22 depuis <code>sg-bastion</code></td><td>Port de l'ingress vers <code>sg-k8s</code> ; TCP 443 pour les mises à jour, Session Manager, SSM Parameter Store et CloudWatch Logs</td></tr>
-      <tr><td><code>sg-k8s</code></td><td>Port de l'ingress depuis <code>sg-edge</code> ; TCP 22 et 6443 depuis <code>sg-bastion</code> ; trafic interne du cluster</td><td>443 vers Internet (images GHCR, Session Manager, SSM), par le bastion-NAT dans <code>lab</code> et <code>dev</code> ; 5432 vers <code>sg-rds</code> seulement si le module RDS est activé</td></tr>
+      <tr><td><code>sg-alb</code></td><td><code>dev</code> avec un domaine : TCP 443 depuis les plages IP Cloudflare uniquement (lues par Terraform), port 80 fermé car la redirection est faite par Cloudflare ; <code>dev</code> sans domaine et <code>lab</code> : TCP 80 et 443 depuis l'IP d'administration, l'écouteur 80 de l'ALB redirigeant vers 443</td><td>TCP 443 vers <code>sg-edge</code></td></tr>
+      <tr><td><code>sg-bastion</code></td><td>TCP 22 depuis les IP d'administration uniquement</td><td>TCP 22 vers <code>sg-edge</code> et <code>sg-k8s</code>, TCP 6443 vers <code>sg-k8s</code> (API du cluster) ; 80 et 443 vers Internet pour les mises à jour et Session Manager</td></tr>
+      <tr><td><code>sg-edge</code></td><td>TCP 443 depuis <code>sg-alb</code> uniquement ; TCP 22 depuis <code>sg-bastion</code></td><td>Port de l'ingress vers <code>sg-k8s</code> ; TCP 443 vers Internet par la NAT Gateway de sa zone (mises à jour, <code>ansible-pull</code>, Session Manager, SSM Parameter Store, CloudWatch Logs)</td></tr>
+      <tr><td><code>sg-k8s</code></td><td>Port de l'ingress depuis <code>sg-edge</code> ; TCP 22 et 6443 depuis <code>sg-bastion</code> ; trafic interne du cluster, dont etcd (TCP 2379-2380) entre les serveurs</td><td>443 vers Internet par la NAT Gateway de sa zone (images ECR, Session Manager, SSM, S3) ; 5432 vers <code>sg-rds</code> seulement si le module RDS est activé</td></tr>
       <tr><td><code>sg-rds</code> (optionnel)</td><td>N'existe que si le module RDS est activé (<code>enable_rds = true</code>) : TCP 5432 depuis <code>sg-k8s</code> uniquement. Par défaut, PostgreSQL tourne en conteneur dans <code>lab</code> et <code>dev</code></td><td>Aucune nécessaire</td></tr>
     </tbody>
   </table>
@@ -362,8 +375,8 @@ flowchart TB
 <section id="cloudflare">
   <h2>4. Cloudflare : CDN, WAF et protection de l'origine</h2>
   <p class="lead">Cloudflare est placé devant l'infrastructure : le DNS du domaine pointe vers Cloudflare (enregistrements « proxifiés »),
-    qui absorbe le trafic, filtre les attaques web et sert une partie des réponses depuis son cache. L'origine (Nginx sur EC2)
-    n'accepte plus que le trafic venant de Cloudflare. Cette section suppose qu'un domaine existe : le plan Cloudflare est gratuit, le domaine ne l'est pas (ADR-23).</p>
+    qui absorbe le trafic, filtre les attaques web et sert une partie des réponses depuis son cache. L'origine (l'ALB, devant les deux edges Nginx)
+    n'accepte plus que le trafic venant de Cloudflare (ADR-10, porté par l'ALB depuis l'ADR-24). Cette section suppose qu'un domaine existe : le plan Cloudflare est gratuit, le domaine ne l'est pas (ADR-23).</p>
 
   <div class="diagram">
 <pre class="mermaid">
@@ -374,8 +387,9 @@ flowchart LR
   end
   client --> dns
   cache -->|oui| hit(["Réponse servie par le CDN"])
-  cache -->|non| origin["Nginx edge sur EC2<br/>SG limité aux IP Cloudflare<br/>Authenticated Origin Pulls"]
-  origin --> back["Traefik puis api-python"]
+  cache -->|non| origin["ALB<br/>sg-alb limité aux IP Cloudflare<br/>TLS mutuel, Authenticated Origin Pulls"]
+  origin --> edges["Deux edges Nginx en Auto Scaling<br/>subnets privés, sans IPv4 publique"]
+  edges --> back["Traefik puis api-python"]
 </pre>
   </div>
   <p class="caption">Figure 4 — Chemin d'une requête à travers Cloudflare.</p>
@@ -385,7 +399,7 @@ flowchart LR
     <thead><tr><th>Fonction</th><th>Rôle dans le projet</th><th>Configuration (Terraform, provider Cloudflare)</th></tr></thead>
     <tbody>
       <tr><td>DNS proxifié</td><td>Point d'entrée unique, masque l'adresse IP de l'origine</td><td>Enregistrements A ou CNAME avec proxy activé</td></tr>
-      <tr><td>TLS</td><td>HTTPS public, mode « Full (strict) » vers l'origine, redirection HTTP vers HTTPS (« Always Use HTTPS »), TLS 1.2 minimum</td><td>Paramètres de zone, certificat Cloudflare Origin CA installé sur l'edge (stocké dans SSM Parameter Store)</td></tr>
+      <tr><td>TLS</td><td>HTTPS public, mode « Full (strict) » vers l'origine, redirection HTTP vers HTTPS (« Always Use HTTPS »), TLS 1.2 minimum</td><td>Paramètres de zone, certificat Cloudflare Origin CA importé dans ACM pour l'écouteur HTTPS de l'ALB (clé privée lue dans SSM Parameter Store)</td></tr>
       <tr><td>WAF</td><td>Plan gratuit : Free Managed Ruleset (sous-ensemble des règles managées de Cloudflare), plus règles personnalisées ; le jeu de règles OWASP de Cloudflare exige un plan payant</td><td>Rulesets de zone</td></tr>
       <tr><td>Rate limiting</td><td>Limite les tentatives de connexion et les abus</td><td>Une seule règle sur le plan gratuit, réservée à <code>POST /auth/login</code></td></tr>
       <tr><td>CDN et cache</td><td>Sert les contenus publics depuis le edge, réduit la charge sur l'origine</td><td>Cache rules</td></tr>
@@ -418,11 +432,11 @@ flowchart LR
   <h3>Verrouillage de l'origine</h3>
   <div class="cols">
     <div class="card"><h4>Réseau</h4>
-      <ul><li><code>sg-edge</code> : port 443 uniquement depuis les plages IP publiées par Cloudflare</li><li>Liste lue par Terraform (source de données des plages IP Cloudflare) et remise à jour à chaque <code>plan</code></li><li>Aucun enregistrement DNS non proxifié vers l'origine</li></ul></div>
+      <ul><li><code>sg-alb</code> : port 443 uniquement depuis les plages IP publiées par Cloudflare</li><li>Liste lue par Terraform (source de données des plages IP Cloudflare) et remise à jour à chaque <code>plan</code></li><li><code>sg-edge</code> n'accepte que <code>sg-alb</code> : les edges, en subnets privés, n'ont pas d'IPv4 publique</li><li>Aucun enregistrement DNS non proxifié vers l'origine</li></ul></div>
     <div class="card"><h4>Authentification</h4>
-      <ul><li>Authenticated Origin Pulls : Nginx exige le certificat client de Cloudflare (<code>ssl_verify_client on</code>)</li><li>Une requête directe vers l'IP de l'origine est refusée</li><li>Dans le lab, sans Cloudflare, une CA de test du binôme remplace le certificat de Cloudflare</li></ul></div>
+      <ul><li>Authenticated Origin Pulls : l'ALB exige le certificat client de Cloudflare (TLS mutuel en mode <code>verify</code>, <em>trust store</em> contenant le certificat d'Authenticated Origin Pulls)</li><li>Une requête directe vers l'ALB sans ce certificat est refusée</li><li>Dans le lab, sans Cloudflare, la CA de test du binôme remplace le certificat de Cloudflare dans le <em>trust store</em></li></ul></div>
     <div class="card"><h4>IP réelle du client</h4>
-      <ul><li>Nginx restaure l'IP avec <code>set_real_ip_from</code> et <code>real_ip_header CF-Connecting-IP</code></li><li>Le rate limiting et les logs voient la vraie IP du visiteur</li></ul></div>
+      <ul><li>L'ALB transmet l'IP vue en amont dans <code>X-Forwarded-For</code> ; Nginx la restaure avec <code>set_real_ip_from</code> limité au CIDR du VPC et <code>real_ip_header X-Forwarded-For</code> ; sur <code>dev</code> avec un domaine, <code>set_real_ip_from</code> contient aussi les plages IP de Cloudflare, avec <code>real_ip_recursive on</code>, pour retenir l'IP du client et non celle de Cloudflare</li><li>Le rate limiting et les logs visent le client, et non l'ALB</li></ul></div>
   </div>
 
   <div class="note warn"><strong>Tests du WAF et du cache :</strong> aucune attaque ne passe par Cloudflare ni ne cible l'environnement <code>dev</code>.
@@ -431,7 +445,7 @@ flowchart LR
   <div class="note">Les fonctionnalités exactes (règles managées, rate limiting, nombre de règles) dépendent du plan Cloudflare : à vérifier dans la documentation à la date de la formation.
     Plan gratuit : DNS, CDN, TLS, Free Managed Ruleset, quelques règles personnalisées, une règle de rate limiting, Bot Fight Mode, Authenticated Origin Pulls. Pas de jeu de règles OWASP ni de score de bot : c'est pourquoi le lab utilise OWASP CRS sur Nginx. Un domaine géré dans Cloudflare est nécessaire (fourni par le formateur ou personnel).</div>
   <div class="note warn"><strong>Sans domaine (ADR-23) :</strong> TF-007 s'arrête à <code>terraform validate</code> et à <code>terraform test</code> avec un provider simulé, et <code>dev</code> n'a pas de Cloudflare.
-    <code>sg-edge</code> est alors limité à l'IP d'administration, comme dans le lab, et le verrouillage de l'origine (ADR-10) devient conditionnel. Le lab reproduit le WAF et le CDN dans tous les cas (ADR-11).</div>
+    <code>sg-alb</code> est alors limité à l'IP d'administration, comme dans le lab, l'écouteur de l'ALB porte le certificat de la CA de test, son <em>trust store</em> contient la CA de test, et le verrouillage de l'origine (ADR-10) devient conditionnel. Le lab reproduit le WAF et le CDN dans tous les cas (ADR-11).</div>
 </section>
 
 <section id="environnements">
@@ -450,50 +464,55 @@ flowchart LR
   subgraph GHA["Runner GitHub Actions - éphémère"]
     k3d["Cluster k3d<br/>overlay lab, smoke tests,<br/>NetworkPolicy, ZAP baseline"]
   end
-  ghcr["GHCR<br/>images publiques<br/>référencées par digest"]
   subgraph ACCT["Compte AWS unique - Free plan, us-east-1"]
+    ecr["ECR privé - état registry, jamais détruit<br/>secureshop-api, secureshop-collector<br/>tags immuables, scan à l'envoi"]
     subgraph LAB["lab - sandbox isolée et jetable - VPC 10.30.0.0/16"]
-      labbast["EC2 bastion<br/>aussi instance NAT"]
-      labedge["EC2 edge<br/>Nginx + ModSecurity ou Coraza<br/>OWASP CRS et proxy_cache"]
-      labk8s["k3s, un serveur et un agent<br/>api, collector, Redis, PostgreSQL"]
+      labalb["ALB<br/>TLS mutuel avec la CA de test<br/>limité à l'IP d'admin"]
+      labedge["2 edges Nginx en Auto Scaling<br/>ModSecurity ou Coraza<br/>OWASP CRS et proxy_cache"]
+      labk8s["k3s, 3 serveurs et 1 agent<br/>api, collector, Redis, PostgreSQL"]
+      labbast["EC2 bastion<br/>SSH de secours"]
+      labnat["2 NAT Gateways<br/>une par zone"]
     end
     subgraph DEV["dev - déploiement de référence - VPC 10.20.0.0/16"]
-      devedge["EC2 edge et bastion-NAT"]
-      devk8s["k3s, un serveur et un agent<br/>api, collector, Redis, PostgreSQL"]
+      devalb["ALB et 2 edges Nginx<br/>en Auto Scaling"]
+      devk8s["k3s, 3 serveurs et 1 agent<br/>api, collector, Redis, PostgreSQL"]
+      devnat["Bastion de secours<br/>et 2 NAT Gateways"]
     end
   end
   cf["Cloudflare, si un domaine existe<br/>DNS, CDN, WAF"]
   repo -->|terraform envs/lab| LAB
   repo -->|terraform envs/dev| DEV
-  repo -->|CI-003, build et publication| ghcr
-  repo -->|CI-003, déploiement de test| k3d
-  ghcr -.-> k3d
-  ghcr -.-> labk8s
-  ghcr -.->|CI-004, promotion| devk8s
+  repo -->|terraform envs/registry| ecr
+  repo -->|CI-003, build, k3d image import, tests| k3d
+  GHA -->|CI-003, push sur main, rôle OIDC ci-publish| ecr
+  ecr -.-> labk8s
+  ecr -.->|CI-004, promotion| devk8s
   tests -->|uniquement| LAB
   labbast -.->|SSH| labedge
-  labedge --> labk8s
-  cf --> devedge --> devk8s
+  labalb --> labedge --> labk8s
+  labk8s -.->|sortie Internet| labnat
+  cf --> devalb --> devk8s
+  devk8s -.->|sortie Internet| devnat
 </pre>
   </div>
-  <p class="caption">Figure 5 — Environnements isolés : lab et dev dans un seul compte AWS, cluster k3d éphémère du CI dans le runner GitHub Actions ; seules les images GHCR sont partagées.</p>
+  <p class="caption">Figure 5 — Environnements isolés : lab et dev dans un seul compte AWS, cluster k3d éphémère du CI dans le runner GitHub Actions ; seules les images ECR, dans l'état <code>registry</code> qui n'est jamais détruit, sont partagées.</p>
 
   <table>
     <thead><tr><th></th><th><code>lab</code> (sandbox)</th><th><code>dev</code></th></tr></thead>
     <tbody>
       <tr><td>Rôle</td><td>Tests de charge, scans, attaques, finale Red/Blue</td><td>Déploiement de référence, validation fonctionnelle</td></tr>
       <tr><td>Réseau</td><td>VPC <code>10.30.0.0/16</code> dans le même compte AWS, aucun peering ni route vers <code>dev</code></td><td>VPC <code>10.20.0.0/16</code></td></tr>
-      <tr><td>Bastion et sortie Internet</td><td>Bastion t3.micro, aussi instance NAT ; aucune NAT Gateway</td><td>Bastion t3.micro, aussi instance NAT ; aucune NAT Gateway</td></tr>
-      <tr><td>Edge</td><td>EC2 t3.small, Nginx avec ModSecurity ou Coraza (OWASP CRS) et <code>proxy_cache</code> pour reproduire le WAF et le CDN</td><td>EC2 t3.small, Nginx derrière Cloudflare si un domaine existe, sinon limité à l'IP d'administration</td></tr>
-      <tr><td>Cloudflare</td><td>Non : accès direct à l'edge depuis l'IP d'administration</td><td>Si un domaine existe : DNS proxifié, CDN, WAF. Sinon, aucun : TF-007 est validé par <code>terraform test</code> avec un provider simulé</td></tr>
-      <tr><td>Cluster</td><td>k3s sur EC2 : un serveur et un agent t3.small, en subnet privé, sans IPv4 publique</td><td>Idem</td></tr>
-      <tr><td>Base de données</td><td>PostgreSQL en conteneur (StatefulSet)</td><td>PostgreSQL en conteneur (StatefulSet) ; le module RDS reste dans le code, testé avec des providers simulés, désactivé par défaut (<code>enable_rds = false</code>)</td></tr>
+      <tr><td>Bastion et sortie Internet</td><td>Une NAT Gateway par zone (subnets publics a et b) ; bastion t3.micro en subnet public a, SSH de secours seulement, qui n'est plus une instance NAT</td><td>Idem</td></tr>
+      <tr><td>Edge</td><td>ALB (TLS mutuel avec la CA de test, limité à l'IP d'administration) devant deux edges Nginx t3.small en Auto Scaling sur deux zones, en subnets privés ; Nginx avec ModSecurity ou Coraza (OWASP CRS) et <code>proxy_cache</code> pour reproduire le WAF et le CDN</td><td>ALB devant deux edges Nginx t3.small en Auto Scaling sur deux zones, en subnets privés ; ALB derrière Cloudflare si un domaine existe (IP Cloudflare et Authenticated Origin Pulls), sinon limité à l'IP d'administration</td></tr>
+      <tr><td>Cloudflare</td><td>Non : accès direct à l'ALB depuis l'IP d'administration</td><td>Si un domaine existe : DNS proxifié, CDN, WAF. Sinon, aucun : TF-007 est validé par <code>terraform test</code> avec un provider simulé</td></tr>
+      <tr><td>Cluster</td><td>k3s sur EC2 : trois serveurs en etcd embarqué (zones a, b, a) et un agent (zone b), t3.small, en subnets privés, sans IPv4 publique ; snapshots etcd vers S3 toutes les 6 heures</td><td>Idem</td></tr>
+      <tr><td>Base de données</td><td>PostgreSQL en conteneur (StatefulSet, une réplique épinglée en zone a)</td><td>PostgreSQL en conteneur (StatefulSet, une réplique épinglée en zone a) ; le module RDS reste dans le code, testé avec des providers simulés, désactivé par défaut (<code>enable_rds = false</code>)</td></tr>
       <tr><td>Redis</td><td>Conteneur dans le cluster</td><td>Conteneur dans le cluster</td></tr>
-      <tr><td>Cycle de vie</td><td>Créé à la demande, arrêt automatique le soir, détruit après chaque séance</td><td>Arrêt automatique le soir, détruit après chaque séance ; les données PostgreSQL sont rechargées depuis le jeu de données</td></tr>
+      <tr><td>Cycle de vie</td><td>Créé à la demande, <code>terraform destroy</code> obligatoire à la fin de chaque séance : l'ALB et les NAT Gateways ne s'arrêtent pas</td><td>Reconstruit à la demande, notamment le jour de la démonstration finale, et détruit à la fin de chaque séance ; les données PostgreSQL sont rechargées depuis le jeu de données</td></tr>
       <tr><td>Déploiement</td><td>Par le formateur, avec <code>kubectl</code> à travers une redirection de port Session Manager vers l'API du cluster</td><td>Par CI-004 : environnement GitHub <code>dev</code> avec approbation manuelle, rôle OIDC, redirection de port Session Manager, <code>kubectl apply -k k8s/overlays/dev</code></td></tr>
       <tr><td>Tests autorisés</td><td>Tous, dans la limite de la politique AWS</td><td>Non intrusifs : plan, apply, smoke tests</td></tr>
       <tr><td>Cluster éphémère du CI</td><td>Cluster k3d (k3s dans Docker) créé par CI-003 dans le runner GitHub Actions, avec l'overlay <code>lab</code> ; smoke tests, tests de NetworkPolicy et ZAP baseline. Rien n'est créé sur AWS et le lab de travail n'est jamais touché</td><td>—</td></tr>
-      <tr><td>Certificat client de l'edge</td><td>CA de test du binôme (simule Cloudflare)</td><td>Certificat Cloudflare Authenticated Origin Pulls, si un domaine existe</td></tr>
+      <tr><td>Certificat client vérifié par l'ALB (<em>trust store</em>)</td><td>CA de test du binôme (simule Cloudflare)</td><td>Certificat Cloudflare Authenticated Origin Pulls, si un domaine existe</td></tr>
     </tbody>
   </table>
 
@@ -511,13 +530,13 @@ flowchart LR
   <h3>Maîtrise des crédits</h3>
   <div class="cols">
     <div class="card"><h4>Compte et suivi</h4>
-      <ul><li>Un compte AWS Free plan par binôme, sans AWS Organizations, région <code>us-east-1</code></li><li>100 $ de crédits à l'ouverture, jusqu'à 100 $ de plus par les activités guidées, valables 6 mois ; le compte se ferme ensuite, aucune facture n'est possible</li><li>Tags <code>owner</code>, <code>project</code>, <code>env</code></li><li>AWS Budgets : budget mensuel de 20 $, alertes à 50 % et 80 % ; page « Free Tier » de la console pour le solde des crédits ; alertes de l'offre gratuite activées</li></ul></div>
+      <ul><li>Un compte AWS Free plan par binôme, sans AWS Organizations, région <code>us-east-1</code></li><li>100 $ de crédits à l'ouverture, jusqu'à 100 $ de plus par les activités guidées de la console, valables 6 mois ; <strong>les activités guidées sont un prérequis du J1</strong> (200 $ au total) ; le compte se ferme ensuite, aucune facture n'est possible</li><li>Tags <code>owner</code>, <code>project</code>, <code>env</code></li><li>AWS Budgets : budget mensuel de 150 $ (alertes à 50 %, 80 % et 100 %) et budget quotidien de 8 $ (alerte à 100 %), qui signale un environnement oublié dès le lendemain ; page « Free Tier » de la console pour le solde des crédits ; alertes de l'offre gratuite activées</li></ul></div>
     <div class="card"><h4>Cycle de vie</h4>
-      <ul><li>Arrêt automatique le soir (EventBridge Scheduler)</li><li><code>terraform destroy</code> de <code>lab</code> et de <code>dev</code> après chaque séance</li><li>Environ 0,09 $ par heure pour un environnement démarré (bastion t3.micro, edge t3.small, deux nœuds t3.small, deux IPv4 publiques, volumes EBS) ; tarifs d'<code>us-east-1</code> relevés le 12/12/2026, à vérifier dans le calculateur de prix AWS avant chaque séance</li><li>30 séances de 8 heures sur <code>lab</code>, et <code>dev</code> démarré pendant la moitié d'entre elles : environ 33 $ ; les 100 $ initiaux suffisent, la marge couvre les oublis d'arrêt et le stockage</li></ul></div>
+      <ul><li><strong><code>terraform destroy</code> de <code>lab</code> et de <code>dev</code> obligatoire à la fin de chaque séance :</strong> l'ALB et les NAT Gateways coûtent tant qu'ils existent, même instances arrêtées ; l'arrêt automatique du soir (EventBridge Scheduler) ne suffit plus ; un environnement oublié coûte environ 7 $ par jour</li><li>Environ 0,30 $ par heure pour un environnement démarré : 2 NAT Gateways et leurs 2 IPv4 (≈ 0,10 $), 4 nœuds k3s t3.small (≈ 0,083 $), 2 edges t3.small (≈ 0,042 $), ALB avec ses LCU et 2 IPv4 (≈ 0,040 $), bastion t3.micro et son IPv4 (≈ 0,015 $), volumes EBS gp3 (≈ 0,015 $) ; tarifs d'<code>us-east-1</code> relevés le 15/12/2026, à vérifier dans le calculateur de prix AWS avant chaque séance</li><li>30 séances de 8 heures sur <code>lab</code> (240 h), et <code>dev</code> démarré pendant la moitié d'entre elles (120 h) : environ 110 $, plus le trafic des NAT Gateways, le stockage ECR et S3, soit environ 115 $ ; c'est plus que les 100 $ initiaux, d'où le prérequis des activités guidées (marge d'environ 85 $)</li><li>Démonstration finale : <code>dev</code> reconstruit par <code>terraform apply</code> le jour même, puis détruit</li></ul></div>
     <div class="card"><h4>Choix économiques</h4>
-      <ul><li>Types éligibles au Free plan uniquement : t3.micro (bastion), t3.small (edge, serveur et agent k3s)</li><li>k3s seulement : le control plane EKS est facturé</li><li>Aucune NAT Gateway : le bastion sert d'instance NAT</li><li>Deux IPv4 publiques par environnement (bastion et edge), aucune Elastic IP non attachée</li><li>Volumes EBS gp3 chiffrés avec la clé gérée par AWS ; aucune clé KMS gérée par le client</li><li>4 Go de mémoire pour le cluster : Prometheus garde 24 heures, Grafana est optionnel</li></ul></div>
+      <ul><li>Types éligibles au Free plan uniquement : t3.micro (bastion), t3.small (edges, serveurs et agent k3s)</li><li>k3s seulement : le control plane EKS est facturé</li><li>Une NAT Gateway par zone, chacune avec son Elastic IP toujours attachée ; le bastion n'est plus une instance NAT</li><li>IPv4 publiques : bastion, ALB (deux) et NAT Gateways (deux) ; edges et nœuds k3s sans IPv4 publique ; aucune Elastic IP non attachée</li><li>Certificats importés dans ACM (l'import est gratuit)</li><li>ECR : scan de base gratuit, chiffrement AES-256 géré par AWS, cycle de vie (20 images taguées gardées, images sans tag supprimées après 7 jours)</li><li>Volumes EBS gp3 chiffrés avec la clé gérée par AWS ; aucune clé KMS gérée par le client</li><li>8 Go de mémoire pour le cluster (quatre nœuds) : Prometheus garde 24 heures, Grafana est optionnel</li></ul></div>
     <div class="card"><h4>Services</h4>
-      <ul><li>Retenus : IAM, STS, Session Manager, SSM Parameter Store (niveau standard), EventBridge Scheduler, CloudTrail (première piste), CloudWatch Logs (5 Go, rétention 7 jours), SNS (e-mail), S3 (états et journaux)</li><li>Exclus : NAT Gateway, EKS, RDS par défaut, ALB et NLB, AWS WAF, CloudFront, ElastiCache, Secrets Manager (remplacé par SSM Parameter Store), clés KMS gérées par le client, GuardDuty, points de terminaison VPC d'interface, Elastic IP non attachées</li></ul></div>
+      <ul><li>Retenus : IAM, STS, Session Manager, SSM Parameter Store (niveau standard), ALB, NAT Gateway, EC2 Auto Scaling, ACM (certificats importés), ECR, EventBridge Scheduler, CloudTrail (première piste), CloudWatch Logs (5 Go, rétention 7 jours), SNS (e-mail), S3 (états, journaux, sauvegardes et snapshots etcd), AWS Budgets</li><li>Exclus : EKS, RDS par défaut, NLB et Gateway Load Balancer, AWS WAF, CloudFront, ElastiCache, Secrets Manager (remplacé par SSM Parameter Store), clés KMS gérées par le client, GuardDuty, points de terminaison VPC d'interface, Elastic IP non attachées</li></ul></div>
   </div>
   <div class="note warn"><strong>À ne jamais faire :</strong> rejoindre ou créer une AWS Organization, mettre en place AWS Control Tower, rejoindre l'AWS Partner Network, signer un contrat Professional Services ou un Enterprise Agreement, acheter AWS Skill Builder Team, désigner le compte HIPAA ou SEC (AWS Artifact), passer soi-même à l'offre payante.
     Chacune de ces actions fait passer le compte en offre payante, sans retour possible ; les Savings Plans, réservations et offres Marketplace payantes sont inaccessibles sur le Free plan (liste complète dans l'ADR-23). Le compte se ferme au bout de 6 mois : les preuves d'audit sont exportées avant, et la solution doit être rejouable sur un nouveau compte (<code>terraform apply</code> depuis zéro).</div>
@@ -588,7 +607,8 @@ flowchart LR
   <p>Les SCP sont remplacées par une politique <code>secureshop-guardrails</code>, attachée comme <em>permission boundary</em> et en refus explicite à chaque rôle fédéré et au rôle du CI. Elle refuse :
     toute région autre que <code>us-east-1</code> (sauf les services globaux) ; l'arrêt, la suppression ou la modification de CloudTrail ; la création d'utilisateurs IAM et de clés d'accès ;
     toute action <code>organizations:*</code> et <code>controltower:*</code>, l'acceptation d'un accord dans AWS Artifact (HIPAA, SEC) et l'abonnement à AWS Marketplace ; les réservations, Savings Plans et types d'instance non éligibles ;
-    la création de NAT Gateway, de cluster EKS, de répartiteur de charge et de point de terminaison VPC d'interface.</p>
+    la création de cluster EKS, de répartiteur de charge de type Network ou Gateway et de point de terminaison VPC d'interface.
+    Depuis l'ADR-24, les NAT Gateways et les répartiteurs de type Application sont permis ; si IAM ne permet pas de filtrer <code>CreateLoadBalancer</code> par type, le refus des types Network et Gateway passe par Checkov et la revue de code.</p>
 
   <div class="diagram">
 <pre class="mermaid">
@@ -677,7 +697,7 @@ flowchart LR
     <tbody>
       <tr><td>Utilisateurs et appartenances aux groupes</td><td>midPoint (si le module est suivi), sinon Terraform</td><td>Un seul écrivain par objet, pour éviter les conflits entre outils</td></tr>
       <tr><td>Structure : groupes, applications, politiques d'accès conditionnel</td><td>Terraform et portail Entra ID</td><td>Versionnés dans le dépôt</td></tr>
-      <tr><td>Fournisseur SAML IAM, rôles IAM fédérés, rôle OIDC du CI (ID-004), garde-fous, CloudTrail</td><td>Terraform (dépôt <code>secureshop-identity</code>, dossier <code>aws-iam/</code>), appliqué dans chaque compte de binôme</td><td>Aucun utilisateur côté AWS ; les rôles applicatifs de l'application Entra sont déclarés dans <code>entra/</code></td></tr>
+      <tr><td>Fournisseur SAML IAM, rôles IAM fédérés, rôles OIDC du CI (ID-004, dont <code>ci-publish</code> pour ECR), garde-fous, CloudTrail</td><td>Terraform (dépôt <code>secureshop-identity</code>, dossier <code>aws-iam/</code>), appliqué dans chaque compte de binôme</td><td>Aucun utilisateur côté AWS ; les rôles applicatifs de l'application Entra sont déclarés dans <code>entra/</code></td></tr>
       <tr><td>Revues d'accès</td><td>midPoint (campagnes de certification)</td><td>Pendant l'essai P2, Entra ID peut aussi en proposer</td></tr>
       <tr><td>Instance midPoint</td><td>Le formateur, Docker Compose sur son poste</td><td>PostgreSQL natif, aucun port publié hors de <code>127.0.0.1</code></td></tr>
     </tbody>
@@ -704,15 +724,18 @@ flowchart LR
     <thead><tr><th>Composant</th><th>Techno</th><th>Responsabilité</th><th>Port</th><th>Sécurité clé</th></tr></thead>
     <tbody>
       <tr><td>Cloudflare</td><td>Service externe (DNS proxifié), plan gratuit, si un domaine existe</td><td>CDN, WAF, protection DDoS, rate limiting, TLS public</td><td>443</td><td>Règles WAF, mode TLS Full (strict), origine verrouillée</td></tr>
-      <tr><td>edge-nginx</td><td>Nginx sur EC2 t3.small</td><td>Terminaison TLS, reverse proxy, rate limiting</td><td>443 (<code>dev</code> avec domaine) ; 80 et 443 (<code>lab</code>, et <code>dev</code> sans domaine)</td><td>TLS 1.2+, headers, <code>server_tokens off</code>, accepte uniquement Cloudflare (SG et Origin Pull authentifié), ou l'IP d'administration sans domaine ; ModSecurity ou Coraza avec OWASP CRS dans le lab</td></tr>
+      <tr><td>ALB</td><td>Application Load Balancer AWS, <code>internet-facing</code>, dans les deux subnets publics</td><td>Point d'entrée public, terminaison TLS, répartition sur les edges sains</td><td>443 ; 80 redirigé vers 443 (<code>lab</code>, et <code>dev</code> sans domaine)</td><td>Politique <code>ELBSecurityPolicy-TLS13-1-2-2021-06</code>, certificat importé dans ACM (clé privée lue dans SSM Parameter Store), TLS mutuel en mode <code>verify</code> (Authenticated Origin Pulls de Cloudflare, ou CA de test), <code>sg-alb</code> limité aux IP Cloudflare ou à l'IP d'administration, <code>drop_invalid_header_fields</code>, protection contre la désynchronisation en mode le plus strict, journaux d'accès dans un bucket S3 chiffré (7 jours)</td></tr>
+      <tr><td>edge-nginx</td><td>Nginx sur deux EC2 t3.small dans un groupe Auto Scaling (2 à 3, deux zones), en subnets privés, sans IPv4 publique</td><td>Reverse proxy, rate limiting, en-têtes de sécurité, <code>proxy_cache</code> (un cache par edge)</td><td>443 depuis l'ALB (rechiffrement, certificat autosigné généré au démarrage)</td><td>TLS 1.2+, headers, <code>server_tokens off</code>, accepte uniquement l'ALB (<code>sg-edge</code>) ; IP du client lue dans <code>X-Forwarded-For</code> depuis le CIDR du VPC seulement ; configuré au démarrage par <code>ansible-pull</code> à un commit épinglé, sans aucun secret ; contrôle de santé ELB sur <code>/healthz</code> ; ModSecurity ou Coraza avec OWASP CRS dans le lab</td></tr>
+      <tr><td>Cluster k3s</td><td>k3s sur quatre EC2 t3.small : trois serveurs en etcd embarqué (zones a, b, a) et un agent (zone b)</td><td>Orchestration des conteneurs ; l'agent connaît les trois serveurs et bascule seul</td><td>6443 (API, jamais exposée)</td><td>Subnets privés sans IPv4 publique, jeton du cluster dans SSM Parameter Store (<code>SecureString</code>), <code>--tls-san</code> par serveur, snapshots etcd vers un bucket S3 chiffré et versionné toutes les 6 heures (7 jours), IMDSv2 avec limite de sauts à 1, API jointe par Session Manager ou par le bastion</td></tr>
       <tr><td>Traefik</td><td>Contrôleur Ingress ou Gateway API dans Kubernetes</td><td>Routage HTTP vers les services</td><td>80/443 internes</td><td>Pas d'exposition de <code>/metrics</code></td></tr>
       <tr><td>api-python</td><td>FastAPI, SQLAlchemy</td><td>Authentification, catalogue, commandes</td><td>8000</td><td>JWT court, argon2, requêtes paramétrées</td></tr>
       <tr><td>collector-go</td><td>Go, client Prometheus</td><td>Réception d'événements, métriques</td><td>8081</td><td>Validation stricte, corps limité</td></tr>
       <tr><td>Redis</td><td>Conteneur dans Kubernetes (image officielle épinglée)</td><td>Cache du catalogue, compteurs de rate limiting (perte acceptable)</td><td>6379</td><td>ACL, mot de passe en Secret, ClusterIP, NetworkPolicy</td></tr>
-      <tr><td>PostgreSQL</td><td>Conteneur (StatefulSet) dans le cluster, <code>lab</code> et <code>dev</code> ; module RDS optionnel, désactivé par défaut</td><td>Persistance</td><td>5432</td><td>Subnet privé, volume EBS chiffré, Service ClusterIP et NetworkPolicy (SG restreint si RDS est activé) ; sauvegarde par <code>pg_dump</code> toutes les 15 minutes (timer systemd du serveur k3s, rôle de l'instance) vers un bucket S3 chiffré, versionné, avec un cycle de vie de 7 jours ; restauration testée dans le lab (RPO 15 min, RTO 2 h) ; la restauration à un instant donné de RDS ne vaut que si <code>enable_rds = true</code></td></tr>
+      <tr><td>PostgreSQL</td><td>Conteneur (StatefulSet) dans le cluster, <code>lab</code> et <code>dev</code> ; module RDS optionnel, désactivé par défaut</td><td>Persistance ; une seule réplique, épinglée en zone a (volume EBS lié à une zone) : dernier point unique de défaillance</td><td>5432</td><td>Subnet privé, volume EBS chiffré, Service ClusterIP et NetworkPolicy (SG restreint si RDS est activé) ; sauvegarde par <code>pg_dump</code> toutes les 15 minutes (timer systemd d'un serveur k3s de la zone a, rôle de l'instance) vers un bucket S3 chiffré, versionné, avec un cycle de vie de 7 jours ; restauration testée dans le lab (RPO 15 min, RTO 2 h) ; la restauration à un instant donné de RDS ne vaut que si <code>enable_rds = true</code></td></tr>
       <tr><td>Prometheus, Alertmanager, Grafana</td><td>Kubernetes</td><td>Métriques, alertes et tableaux de bord</td><td>9090 / 9093 / 3000</td><td>Accès interne uniquement</td></tr>
-      <tr><td>bastion</td><td>EC2 Linux t3.micro, aussi instance NAT</td><td>Point d'entrée d'administration et sortie Internet des subnets privés</td><td>22</td><td>Session Manager (SSO) ou clés, IP d'admin filtrées ; <em>source/dest check</em> désactivé et MASQUERADE posé par Ansible</td></tr>
-      <tr><td>Registre d'images</td><td>GitHub Container Registry (GHCR)</td><td>Images <code>secureshop-api</code> et <code>secureshop-collector</code>, publiques, taguées par SHA de commit</td><td>443</td><td>Référencées par digest dans les overlays ; <code>packages: write</code> réservé au job de publication ; tirées sans identifiant</td></tr>
+      <tr><td>bastion</td><td>EC2 Linux t3.micro, subnet public a</td><td>Point d'entrée SSH de secours ; l'administration normale passe par Session Manager</td><td>22</td><td>Clés SSH, IP d'admin filtrées ; n'est plus une instance NAT : <em>source/dest check</em> actif, aucun MASQUERADE, aucun trafic entrant depuis les subnets privés</td></tr>
+      <tr><td>NAT Gateways</td><td>Une NAT Gateway publique par zone, dans les subnets publics a et b, chacune avec son Elastic IP</td><td>Sortie Internet des subnets privés « app » de sa zone</td><td>—</td><td>Aucun trafic entrant initié depuis Internet ; les subnets « data » n'ont aucune route vers Internet</td></tr>
+      <tr><td>Registre d'images</td><td>Amazon ECR privé, dans l'état Terraform permanent <code>registry</code></td><td>Dépôts <code>secureshop-api</code> et <code>secureshop-collector</code>, images taguées par SHA de commit</td><td>443</td><td>Tags immuables, scan à l'envoi, chiffrement AES-256 géré par AWS, cycle de vie ; référencées par digest dans les overlays ; envoi par le rôle OIDC <code>ci-publish</code>, sur <code>main</code> seulement ; téléchargement par <code>ecr-credential-provider</code> de kubelet avec le rôle de l'instance, sans <code>imagePullSecrets</code></td></tr>
       <tr><td>Entra ID et rôles IAM fédérés</td><td>Services d'identité (Azure, et IAM et STS côté AWS)</td><td>Annuaire, SSO SAML, MFA, rôles applicatifs vers les rôles IAM du compte</td><td>443</td><td>MFA (<em>security defaults</em>, accès conditionnel pendant l'essai P2), groupes plats, permission boundary, aucune clé longue durée</td></tr>
       <tr><td>midPoint (optionnel)</td><td>Java et PostgreSQL, Docker Compose sur le poste du formateur</td><td>Gouvernance des identités : cycle de vie piloté par le fichier RH, rôles, revues d'accès</td><td>8080 (<code>127.0.0.1</code>)</td><td>Aucun port publié hors de <code>127.0.0.1</code>, SSO avec MFA, certificat pour le connecteur Graph</td></tr>
     </tbody>
@@ -753,16 +776,16 @@ flowchart LR
   <table>
     <thead><tr><th>#</th><th>Décision</th><th>Alternatives</th><th>Raison</th></tr></thead>
     <tbody>
-      <tr><td>ADR-1</td><td>Nginx sur EC2 en edge, devant l'ingress</td><td>ALB managé</td><td>Fait pratiquer Linux, Ansible et Nginx ; l'ALB peut être proposé en variante</td></tr>
-      <tr><td>ADR-2</td><td>k3s sur EC2 par défaut, EKS en option<br/><strong>Modifié par ADR-23 :</strong> k3s seulement, un serveur et un agent t3.small ; EKS n'est plus une option</td><td>EKS seul</td><td>Le control plane EKS est facturé à l'heure ; k3s réduit le coût du lab</td></tr>
+      <tr><td>ADR-1</td><td>Nginx sur EC2 en edge, devant l'ingress<br/><strong>Modifié par ADR-24 :</strong> deux edges Nginx t3.small en Auto Scaling sur deux zones, en subnets privés sans IPv4 publique, derrière un ALB public ; Nginx garde le rate limiting, les en-têtes de sécurité, le <code>proxy_cache</code> et, dans le lab, ModSecurity ou Coraza</td><td>ALB managé</td><td>Fait pratiquer Linux, Ansible et Nginx ; l'ALB peut être proposé en variante</td></tr>
+      <tr><td>ADR-2</td><td>k3s sur EC2 par défaut, EKS en option<br/><strong>Modifié par ADR-23 :</strong> k3s seulement, un serveur et un agent t3.small ; EKS n'est plus une option<br/><strong>Modifié par ADR-24 :</strong> trois serveurs k3s en etcd embarqué (zones a, b, a) et un agent (zone b), t3.small ; snapshots etcd vers S3 toutes les 6 heures</td><td>EKS seul</td><td>Le control plane EKS est facturé à l'heure ; k3s réduit le coût du lab</td></tr>
       <tr><td>ADR-3</td><td>Kustomize avec overlays <code>lab</code> et <code>dev</code></td><td>Helm</td><td>Plus simple à lire pour un niveau intermédiaire ; Helm reste possible pour Traefik et Prometheus</td></tr>
-      <tr><td>ADR-4</td><td>Backend Terraform S3 avec verrouillage, un état par environnement (<code>lab</code>, <code>dev</code>, <code>registry</code>, <code>lab-ci/&lt;run&gt;</code>)<br/><strong>Remplacé en partie par ADR-23 :</strong> verrouillage natif (<code>use_lockfile = true</code>), sans table DynamoDB ; états <code>lab</code> et <code>dev</code> seulement, les états <code>registry</code> et <code>lab-ci/&lt;run&gt;</code> disparaissent</td><td>État local, état unique partagé</td><td>Travail en binôme, état protégé et versionné ; détruire un environnement ne touche jamais les autres</td></tr>
+      <tr><td>ADR-4</td><td>Backend Terraform S3 avec verrouillage, un état par environnement (<code>lab</code>, <code>dev</code>, <code>registry</code>, <code>lab-ci/&lt;run&gt;</code>)<br/><strong>Remplacé en partie par ADR-23 :</strong> verrouillage natif (<code>use_lockfile = true</code>), sans table DynamoDB ; états <code>lab</code> et <code>dev</code> seulement, les états <code>registry</code> et <code>lab-ci/&lt;run&gt;</code> disparaissent<br/><strong>Modifié par ADR-24 :</strong> l'état <code>registry</code> revient (dépôts ECR), et n'est jamais détruit ; états <code>lab</code>, <code>dev</code> et <code>registry</code></td><td>État local, état unique partagé</td><td>Travail en binôme, état protégé et versionné ; détruire un environnement ne touche jamais les autres</td></tr>
       <tr><td>ADR-5</td><td>Tests offensifs et de charge uniquement dans l'environnement lab (AWS isolé et jetable)<br/><strong>Modifié par ADR-23 :</strong> le lab est un VPC isolé du même compte que <code>dev</code> ; les tests dynamiques du CI (smoke tests, NetworkPolicy, ZAP baseline) tournent dans un cluster k3d du runner, jamais sur AWS</td><td>Tests sur dev, ou sandbox locale</td><td>Séparation des environnements, coût maîtrisé, respect de la politique de tests d'AWS</td></tr>
       <tr><td>ADR-6</td><td>Authentification CI vers AWS par OIDC</td><td>Clés d'accès statiques</td><td>Aucun secret longue durée dans le dépôt ; confiance limitée au dépôt et à l'environnement GitHub</td></tr>
       <tr><td>ADR-7</td><td>Événements envoyés au collecteur en best effort</td><td>File de messages (Kafka, SQS)</td><td>Garde l'application simple ; une panne du collecteur ne bloque pas l'API</td></tr>
       <tr><td>ADR-8</td><td>Cloudflare devant l'edge (DNS proxifié, CDN, WAF)</td><td>ALB + AWS WAF + CloudFront</td><td>Mise en place rapide, configuration par Terraform ; le plan gratuit couvre DNS, CDN, TLS et une protection de base (Free Managed Ruleset, une règle de rate limiting) ; la variante AWS reste possible</td></tr>
       <tr><td>ADR-9</td><td>Redis en conteneur dans Kubernetes, en cache-aside</td><td>ElastiCache, cache mémoire dans le process</td><td>Même déploiement dans lab et dev, moins coûteux ; cache partagé entre replicas ; l'API reste fonctionnelle sans Redis</td></tr>
-      <tr><td>ADR-10</td><td>Verrouillage de l'origine (IP Cloudflare et Authenticated Origin Pulls)<br/><strong>Modifié par ADR-23 :</strong> conditionnel à l'existence d'un domaine ; sans domaine, <code>sg-edge</code> est limité à l'IP d'administration</td><td>Origine accessible publiquement</td><td>Empêche de contourner le WAF en attaquant directement l'EC2</td></tr>
+      <tr><td>ADR-10</td><td>Verrouillage de l'origine (IP Cloudflare et Authenticated Origin Pulls)<br/><strong>Modifié par ADR-23 :</strong> conditionnel à l'existence d'un domaine ; sans domaine, <code>sg-edge</code> est limité à l'IP d'administration<br/><strong>Modifié par ADR-24 :</strong> verrouillage porté par l'ALB : <code>sg-alb</code> limité aux IP Cloudflare (ou à l'IP d'administration dans le lab et sans domaine), TLS mutuel en mode <code>verify</code> avec un <em>trust store</em> (certificat d'Authenticated Origin Pulls, ou CA de test) ; <code>sg-edge</code> n'accepte que <code>sg-alb</code></td><td>Origine accessible publiquement</td><td>Empêche de contourner le WAF en attaquant directement l'EC2</td></tr>
       <tr><td>ADR-11</td><td>WAF et CDN reproduits dans le lab (ModSecurity ou Coraza avec OWASP CRS, <code>proxy_cache</code>)</td><td>Attaquer le domaine protégé par Cloudflare</td><td>Les attaques ne passent jamais par Cloudflare ni ne ciblent dev ; la configuration Cloudflare se valide par plan et revue de code</td></tr>
       <tr><td>ADR-12</td><td>Traefik comme contrôleur d'ingress</td><td>ingress-nginx communautaire</td><td>ingress-nginx est retiré depuis mars 2026 (plus de correctifs de sécurité) ; Traefik est maintenu et livré par défaut avec k3s</td></tr>
       <tr><td>ADR-13</td><td>Tout sur AWS : aucune VM, aucun cluster ni émulateur local<br/><strong>Modifié par ADR-23 :</strong> un seul compte AWS Free plan ; exceptions : le cluster k3d éphémère du CI dans le runner GitHub Actions et midPoint en Docker Compose sur le poste du formateur</td><td>Sandbox locale (Multipass, kind, LocalStack)</td><td>Environnement identique pour tous, aucune contrainte matérielle ni licence d'émulateur ; le coût est maîtrisé par les budgets, l'arrêt automatique et la destruction du lab</td></tr>
@@ -771,11 +794,12 @@ flowchart LR
       <tr><td>ADR-16</td><td>Groupes Entra ID plats, déclinés par binôme<br/><strong>Remplacé en partie par ADR-23 :</strong> plus de SCIM ; les groupes restent plats et référencent la matrice ; chaque binôme a son propre compte AWS Free plan</td><td>Groupes imbriqués, droits par utilisateur</td><td>SCIM ne synchronise pas les groupes imbriqués ; chaque squad n'administre que ses comptes</td></tr>
       <tr><td>ADR-17</td><td>Azure limité à l'identité</td><td>Charges applicatives multi-cloud</td><td>Évite de doubler l'infrastructure, les coûts et la complexité ; le tenant gratuit, complété par l'essai P2 pendant les 30 jours, suffit</td></tr>
       <tr><td>ADR-18</td><td>midPoint en module optionnel au-dessus d'Entra ID</td><td>Gouvernance intégrée à Entra ID (licences payantes), tout en Terraform, ou rien</td><td>Montre un cycle de vie piloté par les RH et des revues d'accès durables sans licence payante ; optionnel car la courbe d'apprentissage et la charge d'hébergement sont élevées</td></tr>
-      <tr><td>ADR-19</td><td>Points uniques de défaillance acceptés pour la formation (un edge, une NAT, un serveur k3s)<br/><strong>Modifié par ADR-23 :</strong> un edge, un bastion-NAT, un serveur k3s ; variante de production : Organizations avec un compte par environnement, IAM Identity Center avec SCIM, RDS Multi-AZ, ECR, une NAT Gateway par zone</td><td>Haute disponibilité complète sur deux zones</td><td>Coût et complexité ; la variante de production est documentée et présentée au comité comme risque résiduel</td></tr>
+      <tr><td>ADR-19</td><td>Points uniques de défaillance acceptés pour la formation (un edge, une NAT, un serveur k3s)<br/><strong>Modifié par ADR-23 :</strong> un edge, un bastion-NAT, un serveur k3s ; variante de production : Organizations avec un compte par environnement, IAM Identity Center avec SCIM, RDS Multi-AZ, ECR, une NAT Gateway par zone<br/><strong>Modifié par ADR-24 :</strong> l'entrée (ALB et deux edges), la sortie Internet (une NAT Gateway par zone) et le control plane (trois serveurs k3s) sont redondés ; restent PostgreSQL en conteneur, le compte unique et le quorum etcd perdu avec la zone a ; variante de production : Organizations, IAM Identity Center avec SCIM, RDS Multi-AZ, trois serveurs k3s sur trois zones ou EKS, AWS WAF si Cloudflare n'est pas retenu</td><td>Haute disponibilité complète sur deux zones</td><td>Coût et complexité ; la variante de production est documentée et présentée au comité comme risque résiduel</td></tr>
       <tr><td>ADR-20</td><td>Lab éphémère du CI avec état Terraform séparé, déploiement par Session Manager<br/><strong>Remplacé par ADR-23 :</strong> plus de lab éphémère sur AWS ; CI-003 déploie dans un cluster k3d du runner, CI-004 promeut vers <code>dev</code> par OIDC et Session Manager. Principe conservé : l'API du cluster n'est jamais exposée</td><td>Pipeline qui réutilise l'état du lab de travail ; API du cluster ouverte aux IP de GitHub</td><td>Ne jamais détruire le lab des élèves ; les runners n'ont pas d'adresse fixe ; pas d'API Kubernetes exposée</td></tr>
       <tr><td>ADR-21</td><td>Révocation des jetons par <code>token_version</code> en base</td><td>Liste de jetons révoqués dans Redis</td><td>Redis évince des clés et l'API fonctionne sans lui : une révocation ne doit pas pouvoir disparaître</td></tr>
-      <tr><td>ADR-22</td><td>ECR dans le compte <code>dev</code>, avec un état Terraform séparé et permanent, lu par le lab grâce à une politique de dépôt<br/><strong>Remplacé par ADR-23 :</strong> GHCR remplace ECR ; images publiques taguées par SHA et référencées par digest ; plus d'état <code>registry</code> ni d'<code>ecr-credential-provider</code></td><td>Un registre par compte</td><td>Une seule publication par commit, mêmes images testées et promues</td></tr>
-      <tr><td>ADR-23</td><td>Infrastructure limitée aux offres gratuites d'AWS et d'Azure (<a href="../adr/ADR-23-offre-gratuite.md">ADR-23</a>) : un seul compte AWS Free plan sans Organizations ; fédération SAML d'Entra ID vers des rôles IAM, garde-fous par permission boundary ; bastion servant d'instance NAT ; k3s, un serveur et un agent t3.small ; PostgreSQL en conteneur dans <code>lab</code> et <code>dev</code> (RDS optionnel) ; GHCR ; cluster k3d éphémère dans le CI ; backend S3 avec <code>use_lockfile</code> ; Cloudflare si un domaine existe ; midPoint sur le poste du formateur</td><td>Organizations avec un compte par environnement, IAM Identity Center et SCIM, NAT Gateway, RDS, EKS, ECR (variante de production, présentée au comité)</td><td>Le projet ne dispose que des offres gratuites : adhérer à Organizations fait passer le compte en offre payante ; NAT Gateway, RDS, EKS et t3.medium consomment les crédits ; aucune facture n'est possible. Remplace ADR-4 (en partie), ADR-14, ADR-16 (en partie), ADR-20 et ADR-22 ; modifie ADR-2, 5, 10, 13, 15 et 19</td></tr>
+      <tr><td>ADR-22</td><td>ECR dans le compte <code>dev</code>, avec un état Terraform séparé et permanent, lu par le lab grâce à une politique de dépôt<br/><strong>Remplacé par ADR-23 :</strong> GHCR remplace ECR ; images publiques taguées par SHA et référencées par digest ; plus d'état <code>registry</code> ni d'<code>ecr-credential-provider</code><br/><strong>Modifié par ADR-24 :</strong> retour à ECR privé, dans le compte unique (<code>secureshop-api</code>, <code>secureshop-collector</code>), état <code>registry</code> permanent, <code>ecr-credential-provider</code> sur les nœuds, envoi par le rôle OIDC <code>ci-publish</code> ; GHCR ne sert plus aux images du projet</td><td>Un registre par compte</td><td>Une seule publication par commit, mêmes images testées et promues</td></tr>
+      <tr><td>ADR-23</td><td>Infrastructure limitée aux offres gratuites d'AWS et d'Azure (<a href="../adr/ADR-23-offre-gratuite.md">ADR-23</a>) : un seul compte AWS Free plan sans Organizations ; fédération SAML d'Entra ID vers des rôles IAM, garde-fous par permission boundary ; bastion servant d'instance NAT ; k3s, un serveur et un agent t3.small ; PostgreSQL en conteneur dans <code>lab</code> et <code>dev</code> (RDS optionnel) ; GHCR ; cluster k3d éphémère dans le CI ; backend S3 avec <code>use_lockfile</code> ; Cloudflare si un domaine existe ; midPoint sur le poste du formateur<br/><strong>Remplacé en partie par ADR-24 :</strong> une NAT Gateway par zone au lieu du bastion-NAT, un ALB et deux edges en Auto Scaling au lieu d'un edge unique, trois serveurs k3s au lieu d'un, ECR privé au lieu de GHCR, budget révisé (environ 115 $, activités guidées prérequises, destruction obligatoire après chaque séance) ; garde-fous : NAT Gateway et ALB permis. Le compte unique Free plan, l'identité, PostgreSQL en conteneur et l'exclusion d'EKS ne changent pas</td><td>Organizations avec un compte par environnement, IAM Identity Center et SCIM, NAT Gateway, RDS, EKS, ECR (variante de production, présentée au comité)</td><td>Le projet ne dispose que des offres gratuites : adhérer à Organizations fait passer le compte en offre payante ; NAT Gateway, RDS, EKS et t3.medium consomment les crédits ; aucune facture n'est possible. Remplace ADR-4 (en partie), ADR-14, ADR-16 (en partie), ADR-20 et ADR-22 ; modifie ADR-2, 5, 10, 13, 15 et 19</td></tr>
+      <tr><td>ADR-24</td><td>Haute disponibilité de l'entrée, du NAT et du cluster, et images sur ECR (<a href="../adr/ADR-24-haute-disponibilite.md">ADR-24</a>) : ALB public avec TLS mutuel devant deux edges Nginx en Auto Scaling sur deux zones, en subnets privés ; une NAT Gateway par zone, le bastion n'est plus une instance NAT ; trois serveurs k3s en etcd embarqué et un agent ; ECR privé dans un état <code>registry</code> permanent, envoi par le rôle OIDC <code>ci-publish</code> ; garde-fous : NAT Gateway et ALB permis, NLB et Gateway Load Balancer toujours refusés ; <code>terraform destroy</code> obligatoire après chaque séance</td><td>Points uniques de défaillance de l'ADR-23 ; variante de production (Organizations, RDS Multi-AZ, trois zones ou EKS)</td><td>Avec un seul edge, un bastion-NAT et un seul serveur k3s, l'objectif de 99,5 % ne peut pas être tenu, et la compromission du bastion donnait la sortie Internet du cluster ; aucun de ces services ne fait passer le compte en offre payante : ils consomment des crédits seulement tant que les environnements existent (environ 0,30 $ par heure, environ 115 $ pour le projet). Remplace en partie ADR-23 ; modifie ADR-1, 2, 10 et 23</td></tr>
     </tbody>
   </table>
 </section>
@@ -789,7 +813,7 @@ flowchart LR
       <tr><td>Spoofing</td><td>Brute force SSH</td><td>Clés uniquement, fail2ban, accès via bastion</td><td>Tests Molecule, Lynis</td></tr>
       <tr><td>Spoofing</td><td>Bourrage d'identifiants sur <code>/auth/login</code> (constat 1 de l'audit)</td><td>Rate limiting Cloudflare et Nginx, ralentissement par compte et par IP, message d'erreur identique, alerte sur un pic de <code>LoginFailed</code></td><td>Tests pytest, quelques tentatives bornées sur le lab</td></tr>
       <tr><td>Tampering</td><td>Injection SQL</td><td>Requêtes paramétrées via ORM, validation Pydantic</td><td>Bandit, Semgrep, ZAP</td></tr>
-      <tr><td>Tampering</td><td>Image altérée ou vulnérable</td><td>Versions épinglées, scan Trivy, tags par SHA, images référencées par digest</td><td>Trivy, Kyverno</td></tr>
+      <tr><td>Tampering</td><td>Image altérée ou vulnérable</td><td>Versions épinglées, scan Trivy, tags par SHA, images référencées par digest, ECR privé à tags immuables avec scan à l'envoi</td><td>Trivy, Kyverno</td></tr>
       <tr><td>Repudiation</td><td>Action d'administration non tracée</td><td>auditd, logs centralisés, <code>sudo</code> journalisé</td><td>Tests testinfra</td></tr>
       <tr><td>Information disclosure</td><td>Secret committé dans Git</td><td>gitleaks en pre-commit et en CI</td><td>gitleaks</td></tr>
       <tr><td>Information disclosure</td><td>Lecture des commandes d'un autre utilisateur</td><td>Contrôle d'accès par propriétaire</td><td>Tests pytest, test Red Team</td></tr>
@@ -797,7 +821,10 @@ flowchart LR
       <tr><td>Denial of service</td><td>Saturation de l'API ou DDoS</td><td>Cloudflare (DDoS, rate limiting), rate limiting Nginx, cache, requests/limits, HPA</td><td>k6 sur le lab</td></tr>
       <tr><td>Elevation of privilege</td><td>Pod privilégié ou évasion de conteneur</td><td>PSA <code>restricted</code>, non-root, RBAC minimal</td><td>kube-bench, Kyverno</td></tr>
       <tr><td>Elevation of privilege</td><td>Mouvement latéral entre pods</td><td>NetworkPolicy <code>default-deny</code></td><td>Tests de connectivité</td></tr>
-      <tr><td>Spoofing</td><td>Contournement du WAF en attaquant directement l'origine</td><td>SG limité aux IP Cloudflare, Authenticated Origin Pulls, DNS proxifié</td><td>Test d'accès direct sur le lab</td></tr>
+      <tr><td>Spoofing</td><td>Contournement du WAF en attaquant directement l'origine</td><td><code>sg-alb</code> limité aux IP Cloudflare, TLS mutuel de l'ALB (Authenticated Origin Pulls), edges en subnets privés sans IPv4 publique et joignables seulement depuis <code>sg-alb</code>, DNS proxifié</td><td>Test d'accès direct à l'ALB sur le lab</td></tr>
+      <tr><td>Spoofing</td><td>IP du client falsifiée dans <code>X-Forwarded-For</code> pour échapper au rate limiting</td><td>Nginx ne lit <code>X-Forwarded-For</code> que depuis le CIDR du VPC, et les plages Cloudflare sur <code>dev</code> avec un domaine (<code>set_real_ip_from</code>, <code>real_ip_recursive on</code>)</td><td>Test sur le lab, quelques requêtes bornées</td></tr>
+      <tr><td>Denial of service</td><td>Perte d'un edge, d'une NAT Gateway, d'un serveur k3s ou d'une zone</td><td>ALB et Auto Scaling des edges sur deux zones (minimum 2, contrôle de santé ELB), une NAT Gateway par zone, trois serveurs k3s en etcd embarqué, <code>topologySpreadConstraints</code> sur l'API, le collecteur et Traefik ; risque résiduel : la perte de la zone a fait perdre le quorum etcd et PostgreSQL</td><td>Arrêt d'un edge ou d'un serveur sur le lab, par un humain ; test de restauration chronométré</td></tr>
+      <tr><td>Tampering</td><td>Edge recréé par l'Auto Scaling avec une configuration altérée</td><td><code>ansible-pull</code> à un commit épinglé (variable du modèle de lancement), aucun secret sur l'edge, revue de code</td><td>ansible-lint, Molecule</td></tr>
       <tr><td>Information disclosure</td><td>Web cache deception : réponse privée mise en cache par le CDN</td><td>Bypass du cache sur <code>/auth/*</code>, <code>/orders*</code> et <code>Authorization</code> ; <code>Cache-Control: private, no-store</code></td><td>Tests de cache sur le lab</td></tr>
       <tr><td>Tampering</td><td>Cache poisoning via des en-têtes non inclus dans la clé de cache</td><td>Clé de cache stricte, en-têtes <code>X-Forwarded-*</code> ignorés ou normalisés</td><td>Tests de cache sur le lab</td></tr>
       <tr><td>Information disclosure</td><td>Redis exposé ou sans authentification</td><td>ACL et mot de passe en Secret, ClusterIP, NetworkPolicy</td><td>Tests de connectivité depuis un autre pod, Trivy config</td></tr>
@@ -806,11 +833,11 @@ flowchart LR
       <tr><td>Repudiation</td><td>Action d'administration AWS non attribuable à une personne</td><td>Sessions nommées par l'UPN (<code>RoleSessionName</code>), piste CloudTrail du compte conservée 12 mois dans S3, preuves exportées avant la fermeture du compte Free plan</td><td>CloudTrail, rapport d'identifiants IAM</td></tr>
       <tr><td>Tampering</td><td>Désactivation des journaux, création de clés d'accès ou passage du compte en offre payante</td><td>Permission boundary <code>secureshop-guardrails</code> : refus de l'arrêt de CloudTrail, de la création d'utilisateurs IAM et de clés, des actions <code>organizations:*</code> et d'AWS Marketplace ; alerte à chaque connexion root</td><td>Test de refus par la permission boundary</td></tr>
       <tr><td>Elevation of privilege</td><td>Un droit sur <code>lab</code> déborde sur <code>dev</code>, les deux étant dans le même compte AWS</td><td>Droits IAM cloisonnés par le tag <code>env</code>, VPC sans peering, états Terraform séparés, permission boundary</td><td>Matrice de droits vérifiée par script (refus attendu sur <code>dev</code>)</td></tr>
-      <tr><td>Elevation of privilege</td><td>Compromission du bastion, qui sert aussi d'instance NAT : contrôle de la sortie Internet du cluster</td><td>SSH par clé depuis l'IP d'administration, Session Manager, durcissement Ansible, fail2ban, auditd</td><td>Tests Molecule, Lynis</td></tr>
+      <tr><td>Elevation of privilege</td><td>Compromission du bastion : accès SSH aux edges et aux nœuds k3s</td><td>SSH par clé depuis l'IP d'administration, Session Manager pour l'administration normale, durcissement Ansible, fail2ban, auditd ; le bastion n'est plus une instance NAT (ADR-24) : sa compromission ne donne plus la sortie Internet du cluster</td><td>Tests Molecule, Lynis</td></tr>
       <tr><td>Spoofing</td><td>Jeton d'administration forgé ou rejoué</td><td>Validation de la signature, de l'émetteur, de l'audience et de l'expiration</td><td>Tests pytest</td></tr>
       <tr><td>Spoofing</td><td>Réutilisation d'un jeton client après déconnexion</td><td>JWT court, <code>token_version</code> en base vérifié à chaque requête</td><td>Tests pytest avec Redis arrêté</td></tr>
-      <tr><td>Elevation of privilege</td><td>Un pod vole les identifiants du nœud (service de métadonnées)</td><td>IMDSv2 avec limite de sauts à 1 : les pods ne portent aucun identifiant AWS ; rôle de nœud minimal (dépôt des sauvegardes PostgreSQL dans S3)</td><td>Test depuis un pod</td></tr>
-      <tr><td>Elevation of privilege</td><td>Un workflow de CI non autorisé obtient le rôle de déploiement</td><td>Confiance OIDC limitée au dépôt et à l'environnement, approbation pour <code>dev</code>, permission boundary sur le rôle du CI</td><td>Test depuis une autre branche</td></tr>
+      <tr><td>Elevation of privilege</td><td>Un pod vole les identifiants du nœud (service de métadonnées)</td><td>IMDSv2 avec limite de sauts à 1 : les pods ne portent aucun identifiant AWS ; rôle de nœud minimal (sauvegardes PostgreSQL et snapshots etcd dans S3, lecture des images ECR)</td><td>Test depuis un pod</td></tr>
+      <tr><td>Elevation of privilege</td><td>Un workflow de CI non autorisé obtient le rôle de déploiement</td><td>Confiance OIDC limitée au dépôt et à l'environnement, approbation pour <code>dev</code>, permission boundary sur les rôles du CI ; rôle <code>ci-publish</code> limité à l'envoi sur les deux dépôts ECR et à la branche <code>main</code></td><td>Test depuis une autre branche</td></tr>
       <tr><td>Elevation of privilege</td><td>Vol du certificat ou abus du compte de service de midPoint (droits d'écriture sur l'annuaire)</td><td>Droits minimaux, certificat à rotation, périmètre limité au fichier RH, alerte sur les connexions de l'application, interface derrière SSO et MFA</td><td>Journaux Entra ID, test de non-régression sur les comptes d'urgence</td></tr>
     </tbody>
   </table>
@@ -825,7 +852,7 @@ flowchart LR
     <div class="card"><h4>Sécurité statique</h4><ul><li>Bandit, Semgrep, gitleaks</li><li>Checkov, Hadolint</li><li>Trivy (image et config)</li></ul></div>
     <div class="card"><h4>Sécurité dynamique (lab)</h4><ul><li>OWASP ZAP baseline (aussi dans le cluster k3d du CI)</li><li>nmap</li><li>Finale Red/Blue</li></ul></div>
     <div class="card"><h4>Performance (lab)</h4><ul><li>k6 ou Locust</li><li>Latence p95, taux d'erreur</li><li>Vérification du HPA</li></ul></div>
-    <div class="card"><h4>WAF et cache (lab)</h4><ul><li>Charges SQLi et XSS bloquées par ModSecurity + CRS</li><li>Scénarios de cache poisoning et de web cache deception</li><li>Origine inaccessible sans certificat client</li></ul></div>
+    <div class="card"><h4>WAF et cache (lab)</h4><ul><li>Charges SQLi et XSS bloquées par ModSecurity + CRS</li><li>Scénarios de cache poisoning et de web cache deception</li><li>ALB inaccessible sans certificat client (TLS mutuel) et edges injoignables en direct</li></ul></div>
     <div class="card"><h4>Identité</h4><ul><li>Matrice de droits vérifiée par script</li><li>Jetons OIDC invalides refusés</li><li>Jetons clients refusés après déconnexion (<code>token_version</code>)</li><li>Scénario de départ rejoué</li></ul></div>
   </div>
 </section>
@@ -837,7 +864,7 @@ flowchart LR
     <tbody>
       <tr><td>Métriques applicatives</td><td><code>/metrics</code> de l'API et du collecteur</td><td>Requêtes, erreurs, latence, compteurs d'événements</td></tr>
       <tr><td>Métriques de sécurité</td><td>Événement <code>LoginFailed</code> agrégé par le collecteur</td><td>Alerte Alertmanager sur un pic d'échecs de connexion</td></tr>
-      <tr><td>Logs système</td><td>journald, auditd, Nginx</td><td>Investigation et audit</td></tr>
+      <tr><td>Logs système</td><td>journald, auditd, Nginx, journaux d'accès de l'ALB (bucket S3 chiffré, 7 jours)</td><td>Investigation et audit</td></tr>
       <tr><td>Logs applicatifs</td><td>Sortie standard des pods</td><td>Diagnostic, centralisation CloudWatch en AWS</td></tr>
       <tr><td>Santé</td><td><code>/healthz</code>, <code>/readyz</code></td><td>Sondes Kubernetes, rollouts</td></tr>
       <tr><td>Cache</td><td><code>cache_hits_total</code>, <code>cache_misses_total</code>, <code>cache_errors_total</code>, exporter Redis</td><td>Taux de réussite, mémoire, évictions, erreurs</td></tr>
@@ -1052,6 +1079,7 @@ sequenceDiagram
   autonumber
   actor C as Client
   participant CF as Cloudflare WAF et CDN
+  participant L as ALB
   participant N as Nginx edge
   participant I as Traefik
   participant A as api-python
@@ -1059,8 +1087,10 @@ sequenceDiagram
   participant G as collector-go
   C->>CF: POST /auth/login en HTTPS
   CF->>CF: DDoS, WAF, rate limiting, pas de cache
-  CF->>N: requête vers l'origine
-  N->>N: TLS, vérification Cloudflare, rate limiting, headers
+  CF->>L: requête vers l'origine, avec le certificat client de Cloudflare
+  L->>L: TLS mutuel verify, sg-alb limité aux IP Cloudflare
+  L->>N: HTTPS vers un edge sain, avec X-Forwarded-For
+  N->>N: IP réelle du client, rate limiting, headers
   N->>I: proxy vers l'ingress
   I->>A: route /auth/login
   A->>D: SELECT utilisateur par email
@@ -1073,7 +1103,7 @@ sequenceDiagram
     A-->>C: 401 avec un message identique pour tous les échecs
     A--)G: événement LoginFailed
   end
-  C->>A: POST /orders avec Bearer JWT, via Cloudflare, Nginx et ingress
+  C->>A: POST /orders avec Bearer JWT, via Cloudflare, l'ALB, Nginx et l'ingress
   A->>A: vérifier signature et expiration du JWT
   A->>D: lire users.token_version
   D-->>A: version courante
@@ -1101,6 +1131,7 @@ sequenceDiagram
   autonumber
   actor C as Client
   participant CF as Cloudflare CDN
+  participant L as ALB
   participant N as Nginx edge
   participant A as api-python
   participant R as Redis
@@ -1109,7 +1140,8 @@ sequenceDiagram
   alt réponse présente dans le cache Cloudflare
     CF-->>C: 200 servi depuis le edge
   else absente ou expirée
-    CF->>N: GET /products vers l'origine
+    CF->>L: GET /products vers l'origine
+    L->>N: HTTPS vers un edge sain
     N->>A: proxy via l'ingress
     A->>R: GET products:list:v1
     alt cache Redis réussi
@@ -1138,8 +1170,8 @@ sequenceDiagram
   actor Dev as Élève
   participant GH as GitHub
   participant CI as GitHub Actions
-  participant GHCR as GHCR
   participant KD as Cluster k3d du runner
+  participant ECR as ECR privé
   participant K as k3s AWS dev, via Session Manager
   Dev->>GH: push et Pull Request
   GH->>CI: déclenche le pipeline
@@ -1149,21 +1181,22 @@ sequenceDiagram
   alt vulnérabilité critique ou secret détecté
     CI-->>GH: échec, merge bloqué
   else contrôles réussis
-    CI->>GHCR: CI-003, push des images taguées par SHA, droit packages write
-    GHCR-->>CI: digest des images
-    CI->>KD: création du cluster k3d, déploiement de l'overlay lab par digest
+    CI->>KD: création du cluster k3d, k3d image import, déploiement de l'overlay lab
     CI->>KD: smoke tests, tests de NetworkPolicy, ZAP baseline
     KD-->>CI: résultats
-    CI->>CI: le cluster k3d disparaît avec le runner, rien n'est créé sur AWS
+    CI->>CI: le cluster k3d disparaît avec le runner, aucune infrastructure n'est créée sur AWS
+    CI->>ECR: CI-003, sur main et si tout est vert, push par le rôle OIDC ci-publish, tags immuables par SHA
+    ECR-->>CI: digest des images, scan à l'envoi
     CI->>CI: CI-004, approbation manuelle de l'environnement GitHub dev
     CI->>CI: jeton OIDC échangé contre un rôle AWS, sans clé stockée
-    CI->>K: redirection de port Session Manager, kubectl apply de l'overlay dev
+    CI->>K: redirection de port Session Manager, kubectl apply de l'overlay dev, images par digest
+    K->>ECR: pull des images par ecr-credential-provider, rôle de l'instance
     K-->>CI: rollout status, déploiement sain
     CI-->>GH: statut vert
   end
 </pre>
   </div>
-  <p class="caption">Figure 14 — Chaîne CI/CD : tests dynamiques dans un cluster k3d éphémère du runner GitHub Actions, sans aucune ressource AWS ; promotion vers dev après approbation, par OIDC et Session Manager.</p>
+  <p class="caption">Figure 14 — Chaîne CI/CD : tests dynamiques dans un cluster k3d éphémère du runner GitHub Actions, sans aucune ressource AWS ; publication sur ECR par le rôle OIDC <code>ci-publish</code>, sur <code>main</code> seulement ; promotion vers dev après approbation, par OIDC et Session Manager.</p>
 </section>
 
 <section id="uml-state">
@@ -1228,13 +1261,13 @@ flowchart TD
   sc --> b["Build des images et scan Trivy"]
   b --> g{"CVE critique ou secret ?"}
   g -->|oui| x
-  g -->|non| p["Push des images vers GHCR, taguées par SHA"]
-  p --> d1["Cluster k3d dans le runner, déploiement de l'overlay lab par digest"]
+  g -->|non| d1["Cluster k3d dans le runner, k3d image import, déploiement de l'overlay lab"]
   d1 --> z["Smoke tests, tests de NetworkPolicy, ZAP baseline"]
   z --> dz["Le cluster k3d disparaît avec le runner"]
   dz --> ok{"Résultats conformes ?"}
   ok -->|non| x
-  ok -->|oui| ap{"Approbation manuelle ?"}
+  ok -->|oui| p["Sur main : push des images vers ECR, rôle OIDC ci-publish, tags immuables par SHA"]
+  p --> ap{"Approbation manuelle ?"}
   ap -->|refusée| x
   ap -->|accordée| d2["OIDC et Session Manager, kubectl apply de l'overlay dev"]
   d2 --> e(["Succès"])
@@ -1244,7 +1277,8 @@ flowchart TD
 </section>
 
 <footer>
-  SecureShop Platform — projet fil rouge DevOps &amp; Cybersécurité · Version 1.3 · 14/12/2026 : suivi d'avancement lu dans <code>docs/backlog-status.md</code>, schémas Mermaid affichés hors de Claude.
+  SecureShop Platform — projet fil rouge DevOps &amp; Cybersécurité · Version 1.4 · 15/12/2026 : alignée sur l'ADR-24 (ALB et deux edges en Auto Scaling, une NAT Gateway par zone, trois serveurs k3s, images sur ECR, budget révisé).
+  Version 1.3 · 14/12/2026 : suivi d'avancement lu dans <code>docs/backlog-status.md</code>, schémas Mermaid affichés hors de Claude.
   Version 1.2 · 12/12/2026 : alignée sur l'ADR-23 (infrastructure limitée aux offres gratuites d'AWS et d'Azure).
   Version 1.1 · 11/12/2026 : alignée sur la description v1.5, la revue technique et les décisions d'architecture (ADR).
   Voir aussi <code>discription de projet.md</code> et <code>ticket.md</code>.

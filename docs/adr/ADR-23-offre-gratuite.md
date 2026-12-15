@@ -3,6 +3,7 @@
 - **Statut :** accepté par le formateur le 12/12/2026
 - **Remplace :** ADR-4 (en partie), ADR-14, ADR-16 (en partie), ADR-20, ADR-22
 - **Modifie :** ADR-2, ADR-5, ADR-10, ADR-13, ADR-15, ADR-19
+- **Remplacé en partie par :** [ADR-24](ADR-24-haute-disponibilite.md) le 15/12/2026 (section 2 : bastion qui sert d'instance NAT, un seul edge, un seul serveur k3s ; section 3 : refus des NAT Gateways et des ALB dans les garde-fous ; section 4 : GHCR ; section 7 : budget)
 
 ## Contexte
 
