@@ -129,6 +129,16 @@
   .ts .cell.fix h5{color:var(--ok)} .ts .cell.no h5{color:var(--bad)}
   .ts .cell pre{border-radius:8px;border:1px solid var(--line)}
   .ts .cell p{margin:0}
+  .lab{border:1px solid var(--line);border-radius:12px;margin:16px 0;overflow:hidden;background:var(--bg)}
+  .lab > .lh{padding:9px 14px;background:var(--accent-soft);border-bottom:2px solid var(--accent);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .lab > .lb{padding:6px 14px 12px;font-size:.9rem}
+  .lab h5{margin:12px 0 4px;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .lab p{margin:4px 0;max-width:none}
+  .lab pre{border-radius:8px}
+  .lab details{background:var(--card)}
+  .lab details pre{margin:6px 0}
+  .lab p.iv{margin-top:10px;padding:8px 12px;border-radius:8px;background:var(--ok-soft)}
+  h4{font-size:.98rem;margin:20px 0 6px}
   .codes{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
   .codes .node{min-width:0}
   table.matrix td.y{background:var(--bad-soft);color:var(--bad);font-weight:600;text-align:center}
@@ -178,6 +188,8 @@
   <div class="grp">Le terrain</div>
   <a href="#incidents">13. Incidents réels</a>
   <a href="#troubleshooting">14. Dépannage</a>
+  <a href="#labo">Laboratoire : 9 pannes</a>
+  <a href="#entretien">15. Préparer un entretien</a>
   <div class="grp">Pour finir</div>
   <a href="#checklist">Check-list</a>
   <a href="#quiz">Teste-toi</a>
@@ -190,7 +202,7 @@
     Les exemples viennent du dépôt : <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code> et <code>tests/images/smoke.sh</code> (APP-006). Les contre-exemples sont fictifs.</p>
   <div class="badges">
     <span class="badge">BuildKit</span><span class="badge">multi-stage</span><span class="badge">distroless</span>
-    <span class="badge">digest</span><span class="badge">non-root</span><span class="badge">Trivy · Hadolint</span><span class="badge">PID 1 · signaux</span><span class="badge">namespaces · cgroups</span><span class="badge">seccomp · AppArmor · SELinux</span><span class="badge">incidents réels</span><span class="badge">dépannage</span>
+    <span class="badge">digest</span><span class="badge">non-root</span><span class="badge">Trivy · Hadolint</span><span class="badge">PID 1 · signaux</span><span class="badge">namespaces · cgroups</span><span class="badge">seccomp · AppArmor · SELinux</span><span class="badge">incidents réels</span><span class="badge">dépannage</span><span class="badge">laboratoire</span><span class="badge">entretien</span>
   </div>
 </header>
 
@@ -1328,6 +1340,277 @@ trivy image --scanners secret secureshop-api:abc123</code></pre></div>
     <div class="cell fix"><h5>Correction, dans cet ordre</h5><p>1. <strong>Révoquer et remplacer</strong> le secret, tout de suite. 2. Mesurer l'exposition : quelles images, qui les a téléchargées (CloudTrail). 3. Reconstruire sans le secret (<code>--mount=type=secret</code>). 4. Supprimer les images touchées. 5. Rédiger le retour d'expérience.</p></div>
     <div class="cell no"><h5>Mauvais réflexe</h5><p>Reconstruire et pousser un nouveau tag sans révoquer : l'ancienne image et ses couches restent dans le registre et dans les caches.</p></div>
   </div></div>
+
+  <h3 id="methode">La méthode : six étapes, toujours dans le même ordre</h3>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>1. État</b><small><code>docker ps -a</code><br>code de sortie, redémarrages</small></div>
+      <div class="arrow"></div>
+      <div class="node"><b>2. Journaux</b><small><code>docker logs</code>,<br><code>--previous</code></small></div>
+      <div class="arrow"></div>
+      <div class="node"><b>3. Configuration</b><small><code>docker inspect</code> :<br>commande, réseau, volumes, limites</small></div>
+      <div class="arrow"></div>
+      <div class="node"><b>4. De l'intérieur</b><small><code>docker exec</code>,<br><code>kubectl debug</code></small></div>
+      <div class="arrow"></div>
+      <div class="node warn"><b>5. Une hypothèse, un test</b><small>changer une seule chose<br>à la fois</small></div>
+      <div class="arrow"></div>
+      <div class="node ok"><b>6. Corriger et prévenir</b><small>sans retirer de protection ;<br>un test, un lint, une alerte</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 10 — On observe avant de toucher. Les étapes 1 à 3 répondent à la plupart des pannes sans entrer dans le conteneur.</p>
+
+  <h3 id="labo">Laboratoire : neuf pannes à reproduire</h3>
+  <p>Le principe est celui des plateformes d'exercices de dépannage comme SadServers : une machine en panne, un objectif, un test qui dit si c'est réparé. Ces neuf pannes sont originales et tirées de situations courantes en entreprise. Chacune se reproduit en local, dans WSL, avec la seule image <code>python:3.12-slim-trixie</code>, dans un dossier temporaire : rien ne touche aux serveurs du projet. Chaque symptôme et chaque correction ont été <strong>mesurés</strong> le 15/12/2026 (Docker 29.5.3).</p>
+  <p><strong>Comment s'entraîner :</strong> lancer la mise en place, ne lire que la situation et l'objectif, chercher avec la méthode ci-dessus en temps limité, puis ouvrir un indice seulement si on bloque. La solution vient en dernier.</p>
+
+  <div class="lab"><div class="lh"><b>L1 — Le script qui « n'existe pas »</b><span><span class="tag ok">facile</span> <span class="tag">10 min</span></span></div><div class="lb">
+    <h5>Situation</h5><p>Un développeur sous Windows ajoute un script d'entrée à l'image. Sur sa machine, le build passe ; au lancement, le conteneur meurt aussitôt. « Mais le fichier est bien là ! »</p>
+    <h5>Mise en place</h5>
+<pre><code>mkdir -p /tmp/lab-l1 &amp;&amp; cd /tmp/lab-l1
+printf '#!/bin/sh\r\necho "starting"\r\nexec "$@"\r\n' &gt; entrypoint.sh
+chmod +x entrypoint.sh
+cat &gt; Dockerfile &lt;&lt;'EOF'
+FROM python:3.12-slim-trixie
+COPY entrypoint.sh /entrypoint.sh
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["python", "-c", "print(1)"]
+EOF
+docker build -q -t lab-l1 . &amp;&amp; docker run --rm lab-l1
+# exec /entrypoint.sh: no such file or directory   (code 255)</code></pre>
+    <h5>Objectif et validation</h5><p><code>docker run --rm lab-l1</code> affiche <code>starting</code> puis <code>1</code>.</p>
+    <details><summary>Indice 1</summary><p>Le fichier existe : <code>docker run --rm --entrypoint ls lab-l1 -l /entrypoint.sh</code>. Le « fichier introuvable » est donc un <strong>autre</strong> fichier, que le noyau cherche pour exécuter celui-ci.</p></details>
+    <details><summary>Indice 2</summary><p>Regarder les octets de la première ligne : <code>docker run --rm --entrypoint sh lab-l1 -c 'head -1 /entrypoint.sh | od -c'</code>.</p></details>
+    <details><summary>Solution</summary><p>La sortie montre <code># ! / b i n / s h \r \n</code> : fins de ligne Windows (CRLF). Le noyau cherche l'interpréteur <code>/bin/sh\r</code>, qui n'existe pas. Corriger : <code>sed -i 's/\r$//' entrypoint.sh</code>, reconstruire. Prévenir : <code>*.sh text eol=lf</code> dans <code>.gitattributes</code>, pour que Git ne convertisse jamais ces fichiers, et le hook <code>mixed-line-ending</code> de pre-commit.</p></details>
+    <p class="iv"><b>En entretien :</b> « <em>no such file or directory</em> sur un fichier qui existe » a deux causes classiques : l'interpréteur du shebang (ici), ou le chargeur et la libc d'un binaire dynamique dans une image qui n'en a pas (T4).</p>
+  </div></div>
+
+  <div class="lab"><div class="lh"><b>L2 — Le port publié qui ne répond pas</b><span><span class="tag ok">facile</span> <span class="tag">10 min</span></span></div><div class="lb">
+    <h5>Situation</h5><p>Le service démarre, ses journaux sont propres, <code>docker ps</code> montre le port publié. Pourtant, depuis l'hôte, la connexion est coupée net.</p>
+    <h5>Mise en place</h5>
+<pre><code>docker run -d --name l2 -p 127.0.0.1:18080:8000 python:3.12-slim-trixie \
+  python -m http.server 8000 --bind 127.0.0.1
+curl http://127.0.0.1:18080/
+# curl: (56) Recv failure: Connection reset by peer</code></pre>
+    <h5>Objectif et validation</h5><p><code>curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18080/</code> répond <code>200</code>.</p>
+    <details><summary>Indice 1</summary><p>Depuis l'intérieur, ça marche : <code>docker exec l2 python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000').status)"</code> répond 200. Le problème est donc entre l'hôte et le conteneur.</p></details>
+    <details><summary>Indice 2</summary><p>Sur quelle adresse l'application écoute-t-elle ? Et sur quelle interface du conteneur Docker livre-t-il les connexions qu'il transfère ?</p></details>
+    <details><summary>Solution</summary><p><code>127.0.0.1</code>, dans le conteneur, c'est la boucle locale <strong>du conteneur</strong>. Docker transfère les connexions vers son interface réseau (<code>eth0</code>), où personne n'écoute. Corriger : <code>--bind 0.0.0.0</code> dans le conteneur. C'est la publication côté hôte qui restreint l'accès : <code>-p 127.0.0.1:18080:8000</code>. L'API fait exactement cela : <code>--host 0.0.0.0</code> dans son <code>CMD</code>, port publié sur 127.0.0.1 en local (leçon 11).</p></details>
+    <p class="iv"><b>En entretien :</b> distinguer <strong>où l'application écoute</strong> (dans le conteneur : 0.0.0.0) et <strong>où le port est publié</strong> (sur l'hôte : 127.0.0.1 ou une interface précise, jamais 0.0.0.0 par défaut).</p>
+  </div></div>
+
+  <div class="lab"><div class="lh"><b>L3 — Le disque qui se remplit tout seul</b><span><span class="tag">moyen</span> <span class="tag">15 min</span></span></div><div class="lb">
+    <h5>Situation</h5><p>Alerte à 3 h du matin : disque plein à 100 % sur un hôte Docker. La base de données s'est arrêtée, plus aucun conteneur ne peut écrire. Personne n'a rien déployé.</p>
+    <h5>Mise en place</h5>
+<pre><code>docker run -d --name l3 python:3.12-slim-trixie python -c "
+import sys, time
+for _ in range(60000): sys.stdout.write('x' * 1000 + '\n')
+time.sleep(600)"
+sleep 6; docker logs l3 2&gt;&amp;1 | wc -c
+# 60053994 : 60 Mo de journaux en 6 secondes</code></pre>
+    <h5>Objectif et validation</h5><p>Le même conteneur ne garde pas plus de 2 Mo de journaux : <code>docker logs l3 2&gt;&amp;1 | wc -c</code> reste sous 2 000 000.</p>
+    <details><summary>Indice 1</summary><p><code>docker system df</code> donne la place prise par les images, les conteneurs, les volumes et le cache de build. Les journaux d'un conteneur sont comptés avec lui.</p></details>
+    <details><summary>Indice 2</summary><p><code>docker inspect -f '{{json .HostConfig.LogConfig}}' l3</code> : <code>{"Type":"json-file","Config":{}}</code>. Aucune option, donc aucune limite.</p></details>
+    <details><summary>Solution</summary><p>Le pilote <code>json-file</code> écrit tout dans <code>/var/lib/docker/containers/&lt;id&gt;/&lt;id&gt;-json.log</code>, sans rotation par défaut. Pour ce conteneur : <code>--log-opt max-size=1m --log-opt max-file=2</code> (mesuré : 1 153 152 octets gardés au lieu de 60 Mo). Pour tout l'hôte, dans <code>/etc/docker/daemon.json</code> : <code>{"log-driver": "local"}</code> (le pilote <code>local</code> garde 100 Mo par conteneur, compressés), ou <code>json-file</code> avec <code>max-size</code> et <code>max-file</code>. Attention : le réglage ne vaut que pour les conteneurs <strong>créés après</strong> le redémarrage du moteur. Sur le poste de mesure, <code>docker system df</code> montrait aussi 13,3 Go de volumes et 2,5 Go de cache de build récupérables.</p></details>
+    <p class="iv"><b>En entretien :</b> citer la rotation des journaux, puis le piège de <code>docker system prune --volumes</code> et de <code>docker volume prune</code>, qui suppriment des <strong>données</strong>. Dans Kubernetes, c'est le kubelet qui fait tourner les journaux (<code>containerLogMaxSize</code>, 10 Mio par défaut).</p>
+  </div></div>
+
+  <div class="lab"><div class="lh"><b>L4 — « Ça marche avec Compose, pas avec <code>docker run</code> »</b><span><span class="tag ok">facile</span> <span class="tag">10 min</span></span></div><div class="lb">
+    <h5>Situation</h5><p>L'API doit joindre sa base par le nom <code>l4db</code>. Avec Docker Compose, tout va bien ; lancés à la main, les conteneurs ne se trouvent plus.</p>
+    <h5>Mise en place</h5>
+<pre><code>docker run -d --name l4db python:3.12-slim-trixie python -m http.server 8000
+docker run --rm python:3.12-slim-trixie \
+  python -c "import socket; print(socket.gethostbyname('l4db'))"
+# socket.gaierror: [Errno -2] Name or service not known</code></pre>
+    <h5>Objectif et validation</h5><p>La même commande <code>gethostbyname('l4db')</code> affiche une adresse IP.</p>
+    <details><summary>Indice 1</summary><p><code>docker inspect -f '{{json .NetworkSettings.Networks}}' l4db</code> : sur quel réseau est-il ? Que crée Compose au démarrage d'un projet ?</p></details>
+    <details><summary>Solution</summary><p>Le réseau <code>bridge</code> par défaut n'a pas de résolution par nom de conteneur. Un réseau créé par l'utilisateur a un DNS intégré (<code>127.0.0.11</code> dans chaque conteneur). Compose crée un tel réseau pour chaque projet, d'où la différence. Corriger : <code>docker network create l4net</code>, puis <code>--network l4net</code> sur les deux conteneurs (mesuré : <code>192.168.208.2</code>). Nettoyer : <code>docker rm -f l4db; docker network rm l4net</code>.</p></details>
+    <p class="iv"><b>En entretien :</b> les pilotes réseau (<code>bridge</code>, <code>host</code>, <code>none</code>, <code>overlay</code>, <code>macvlan</code>), le DNS intégré, et pourquoi <code>--link</code> est obsolète.</p>
+  </div></div>
+
+  <div class="lab"><div class="lh"><b>L5 — Permission refusée sur le volume</b><span><span class="tag">moyen</span> <span class="tag">15 min</span></span></div><div class="lb">
+    <h5>Situation</h5><p>L'équipe passe une application en non-root (leçon 5). Sa nouvelle version ne peut plus écrire dans le volume de données créé par l'ancienne, qui tournait en root.</p>
+    <h5>Mise en place</h5>
+<pre><code>docker volume create l5data
+docker run --rm -v l5data:/data python:3.12-slim-trixie sh -c 'echo init &gt; /data/seed'
+docker run --rm --user 10001:10001 -v l5data:/data python:3.12-slim-trixie \
+  sh -c 'echo x &gt; /data/new'
+# sh: 1: cannot create /data/new: Permission denied</code></pre>
+    <h5>Objectif et validation</h5><p>Un conteneur en UID 10001 écrit dans un volume neuf, sans root et sans <code>chmod 777</code> : <code>ls -ln /data</code> montre un fichier à <code>10001 10001</code>.</p>
+    <details><summary>Indice 1</summary><p><code>ls -ld /data</code> dans le conteneur : à qui appartient le dossier ? Qui l'a créé ?</p></details>
+    <details><summary>Indice 2</summary><p>Quand un volume nommé <strong>vide</strong> est monté pour la première fois, Docker y recopie le contenu du dossier de l'image, propriétaire compris.</p></details>
+    <details><summary>Solution</summary><p>Créer le dossier dans l'image, avec le bon propriétaire, avant de passer en non-root :</p>
+<pre><code>FROM python:3.12-slim-trixie
+RUN mkdir /data &amp;&amp; chown 10001:10001 /data
+USER 10001:10001
+VOLUME /data</code></pre>
+      <p>Un volume neuf hérite alors de <code>10001:10001</code> (mesuré). Pour un volume existant : une migration ponctuelle (<code>chown -R</code> par un conteneur root, une seule fois). Dans Kubernetes : <code>securityContext.fsGroup: 10001</code>. Un <em>bind mount</em>, lui, garde les droits du dossier de l'hôte : aucune copie.</p></details>
+    <p class="iv"><b>En entretien :</b> volume nommé ou <em>bind mount</em>, qui possède quoi, et pourquoi « passer en root » ou <code>chmod 777</code> ne sont pas des réponses.</p>
+  </div></div>
+
+  <div class="lab"><div class="lh"><b>L6 — « unhealthy », alors que tout marche</b><span><span class="tag ok">facile</span> <span class="tag">10 min</span></span></div><div class="lb">
+    <h5>Situation</h5><p>Le service répond parfaitement, mais Docker le marque <code>unhealthy</code>. Avec Compose, les services qui en dépendent (<code>condition: service_healthy</code>) ne démarrent jamais.</p>
+    <h5>Mise en place</h5>
+<pre><code>mkdir -p /tmp/lab-l6 &amp;&amp; cd /tmp/lab-l6
+cat &gt; Dockerfile &lt;&lt;'EOF'
+FROM python:3.12-slim-trixie
+HEALTHCHECK --interval=2s --timeout=2s --retries=2 \
+  CMD curl -f http://127.0.0.1:8000/ || exit 1
+CMD ["python", "-m", "http.server", "8000"]
+EOF
+docker build -q -t lab-l6 . &amp;&amp; docker run -d --name l6 lab-l6
+sleep 9; docker ps --filter name=l6 --format '{{.Status}}'
+# Up 9 seconds (unhealthy)</code></pre>
+    <h5>Objectif et validation</h5><p><code>docker ps</code> affiche <code>(healthy)</code>, sans ajouter d'outil à l'image.</p>
+    <details><summary>Indice 1</summary><p>Le journal des sondes : <code>docker inspect -f '{{range .State.Health.Log}}{{.ExitCode}} {{.Output}}{{end}}' l6</code>.</p></details>
+    <details><summary>Solution</summary><p>Le journal dit <code>/bin/sh: 1: curl: not found</code> : la base slim n'a pas <code>curl</code> (leçon 4). Utiliser ce que l'image contient déjà, en forme exec :</p>
+<pre><code>HEALTHCHECK --interval=2s --timeout=2s --retries=2 CMD ["python", "-c", \
+  "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/').status == 200 else 1)"]</code></pre>
+      <p>Mesuré : <code>(healthy)</code>. Pour une image distroless, la sonde est une option du binaire lui-même (<code>/collector -healthcheck</code>, par exemple). Dans Kubernetes, <code>HEALTHCHECK</code> est ignoré : ce sont les sondes <code>livenessProbe</code> et <code>readinessProbe</code> qui comptent (K8S-001).</p></details>
+    <p class="iv"><b>En entretien :</b> la différence entre <em>liveness</em> (redémarrer) et <em>readiness</em> (retirer du trafic), et pourquoi installer <code>curl</code> « juste pour la sonde » agrandit la surface d'attaque.</p>
+  </div></div>
+
+  <div class="lab"><div class="lh"><b>L7 — Le mot de passe refusé en production</b><span><span class="tag ok">facile</span> <span class="tag">10 min</span></span></div><div class="lb">
+    <h5>Situation</h5><p>En local, avec Compose, l'application se connecte. Sur le serveur, lancée par <code>docker run --env-file</code> avec <strong>le même fichier</strong>, la base refuse l'authentification.</p>
+    <h5>Mise en place</h5>
+<pre><code>printf 'DB_USER="shop"\nDB_PASSWORD=exemple factice # commentaire\n' &gt; /tmp/lab-l7.env
+docker run --rm --env-file /tmp/lab-l7.env python:3.12-slim-trixie python -c \
+  "import os; print(repr(os.environ['DB_USER']), repr(os.environ['DB_PASSWORD']))"
+# '"shop"' 'exemple factice # commentaire'</code></pre>
+    <h5>Objectif et validation</h5><p>L'application reçoit <code>'shop'</code>, sans guillemets.</p>
+    <details><summary>Solution</summary><p><code>docker run --env-file</code> prend chaque valeur <strong>telle quelle</strong> : les guillemets et le commentaire de fin de ligne font partie de la valeur. Compose, lui, interprète les guillemets de son fichier <code>.env</code> : le même fichier donne deux résultats. Corriger : pas de guillemets ni de commentaire en fin de ligne dans un fichier pour <code>--env-file</code>. Mieux : pas de mot de passe dans un fichier d'environnement, mais un secret injecté au démarrage (Secret Kubernetes, leçon 6).</p></details>
+    <p class="iv"><b>En entretien :</b> savoir afficher ce que reçoit vraiment le processus (<code>docker inspect -f '{{json .Config.Env}}'</code>, <code>repr()</code>) au lieu de relire le fichier, et pourquoi <code>docker inspect</code> montre alors le secret en clair.</p>
+  </div></div>
+
+  <div class="lab"><div class="lh"><b>L8 — 17 secondes de build pour une ligne de code</b><span><span class="tag">moyen</span> <span class="tag">15 min</span></span></div><div class="lb">
+    <h5>Situation</h5><p>Chaque modification d'une ligne relance toute l'installation des dépendances, et l'image pèse quatre fois plus que prévu. Quelqu'un a laissé un export de base dans le dossier du projet.</p>
+    <h5>Mise en place</h5>
+<pre><code>mkdir -p /tmp/lab-l8 &amp;&amp; cd /tmp/lab-l8
+echo 'requests==2.32.5' &gt; requirements.txt; echo 'print(1)' &gt; app.py
+head -c 150000000 /dev/urandom &gt; dump.sql        # « l'export oublié »
+cat &gt; Dockerfile &lt;&lt;'EOF'
+FROM python:3.12-slim-trixie
+WORKDIR /app
+COPY . .
+RUN pip install --no-cache-dir -r requirements.txt
+CMD ["python", "app.py"]
+EOF
+docker build -t lab-l8 .
+echo 'print(2)' &gt; app.py; time docker build -t lab-l8 .
+# 17,3 s : pip réinstalle tout ; image : 198 Mo</code></pre>
+    <h5>Objectif et validation</h5><p>Après une modification de <code>app.py</code>, la reconstruction réutilise la couche de <code>pip install</code> (<code>CACHED</code>) et l'image ne contient pas <code>dump.sql</code>.</p>
+    <details><summary>Indice 1</summary><p>Leçon 1 : une couche est reconstruite dès que ce qu'elle copie change, et toutes celles qui suivent avec elle.</p></details>
+    <details><summary>Solution</summary><p>Copier d'abord ce qui change rarement, et filtrer le contexte avec une liste blanche (leçon 7) :</p>
+<pre><code># .dockerignore
+*
+!requirements.txt
+!app.py
+
+# Dockerfile
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app.py .</code></pre>
+      <p>Mesuré : reconstruction en 2,7 s (toutes les couches en cache), image de 48 Mo au lieu de 198 Mo. L'export de base n'entre plus dans l'image : c'était aussi une <strong>fuite de données</strong>.</p></details>
+    <p class="iv"><b>En entretien :</b> l'ordre des couches, le contexte de build, et le fait qu'un fichier envoyé dans le contexte peut finir dans une image publiée.</p>
+  </div></div>
+
+  <div class="lab"><div class="lh"><b>L9 — Le conteneur qui disparaît sans un mot</b><span><span class="tag">moyen</span> <span class="tag">10 min</span></span></div><div class="lb">
+    <h5>Situation</h5><p>Un traitement par lots s'arrête au milieu, sans trace d'erreur dans ses journaux. Il « marchait en test », sur un petit jeu de données.</p>
+    <h5>Mise en place</h5>
+<pre><code>docker run --name l9 --memory 64m --memory-swap 64m python:3.12-slim-trixie \
+  python -c "data = bytearray(200 * 1024 * 1024)"
+echo $?          # 137
+docker logs l9   # rien</code></pre>
+    <h5>Objectif et validation</h5><p>Prouver la cause en une commande, puis dire ce qu'on corrige, et dans quel ordre.</p>
+    <details><summary>Solution</summary><p><code>docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' l9</code> répond <code>137 true</code> (mesuré) : le noyau a tué le processus quand il a dépassé <code>memory.max</code> du cgroup (leçon 10.3). Il n'a pas eu le temps d'écrire un message. Ensuite : mesurer la consommation réelle (<code>docker stats</code>), traiter les données par morceaux plutôt que tout charger, et seulement alors ajuster la limite. Si <code>OOMKilled</code> vaut <code>false</code> avec un code 137 : c'est un arrêt trop lent, pas la mémoire (leçon 8).</p></details>
+    <p class="iv"><b>En entretien :</b> les codes 137, 139 et 143, et pourquoi supprimer la limite de mémoire déplace la panne vers tout le nœud.</p>
+  </div></div>
+  <p>Pour s'entraîner sur des serveurs Linux complets (disque, réseau, services, et Docker parmi d'autres), SadServers propose des scénarios du même type, dans une machine virtuelle jetable : <a href="https://sadservers.com/">sadservers.com</a>. Nettoyer après les exercices de ce cours : <code>docker rm -f l2 l3 l4db l6 l9; docker volume rm l5data; docker network rm l4net; docker rmi lab-l1 lab-l6 lab-l8</code>.</p>
+</section>
+
+<section id="entretien">
+  <h2>15. Préparer un entretien Docker</h2>
+  <p class="lead">Un recruteur vérifie trois choses : que tu sais ce qui se passe sous la commande, que tu diagnostiques avec méthode, et que tu ne « répares » jamais en retirant une protection. Chaque réponse ci-dessous renvoie à la leçon qui la détaille.</p>
+
+  <h3>15.1 Répondre à une question de dépannage</h3>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>Reformuler</b><small>depuis quand, quoi a changé,<br>un conteneur ou tous ?</small></div>
+      <div class="arrow"></div>
+      <div class="node"><b>Observer</b><small>état, code de sortie, journaux,<br><code>inspect</code></small></div>
+      <div class="arrow"></div>
+      <div class="node warn"><b>Une hypothèse</b><small>la plus probable d'abord,<br>et comment la vérifier</small></div>
+      <div class="arrow"></div>
+      <div class="node ok"><b>Corriger</b><small>la cause, pas le symptôme ;<br>sans retirer de protection</small></div>
+      <div class="arrow"></div>
+      <div class="node ok"><b>Prévenir</b><small>test, lint, alerte,<br>retour d'expérience</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 11 — Dire ce qu'on <strong>regarderait</strong>, avec la commande exacte, vaut plus qu'une réponse devinée. « Je ne sais pas, mais voici comment je le vérifierais » est une bonne réponse.</p>
+
+  <h3>15.2 Questions par niveau</h3>
+  <h4>Les bases (junior)</h4>
+  <details><summary>Quelle différence entre une image et un conteneur ?</summary><p>L'image est un empilement de couches en lecture seule, identifié par un digest. Le conteneur est un processus lancé à partir d'elle, avec une couche inscriptible par-dessus, perdue à sa suppression (leçons 0 et 1).</p></details>
+  <details><summary><code>CMD</code> ou <code>ENTRYPOINT</code> ?</summary><p><code>ENTRYPOINT</code> fixe le programme ; <code>CMD</code> donne ses arguments par défaut, remplaçables par <code>docker run image …</code>. Toujours en forme exec, sinon le PID 1 est <code>sh</code> (leçon 8.3).</p></details>
+  <details><summary><code>COPY</code> ou <code>ADD</code> ?</summary><p><code>COPY</code>. <code>ADD</code> sait aussi télécharger une URL et décompresser une archive : des effets implicites, qu'on ne veut pas dans un build relu (Hadolint DL3020).</p></details>
+  <details><summary><code>EXPOSE 8000</code> rend-il le port accessible ?</summary><p>Non : c'est une documentation. Le port n'est accessible que publié (<code>-p</code>), et sur l'interface choisie (laboratoire L2).</p></details>
+  <details><summary>Volume nommé ou <em>bind mount</em> ?</summary><p>Le volume nommé est géré par Docker, survit au conteneur, et se remplit du contenu de l'image au premier montage. Le <em>bind mount</em> monte un dossier de l'hôte, avec ses droits : pratique en développement, risqué en production (laboratoire L5).</p></details>
+  <details><summary><code>docker stop</code> ou <code>docker kill</code> ?</summary><p><code>stop</code> envoie <code>SIGTERM</code>, attend le délai (10 s), puis <code>SIGKILL</code>. <code>kill</code> envoie <code>SIGKILL</code> tout de suite, sans nettoyage (leçon 8.2).</p></details>
+  <details><summary>Mon conteneur s'arrête aussitôt lancé, en code 0. Pourquoi ?</summary><p>Un conteneur vit tant que son PID 1 vit. Si la commande se termine (un script, ou un shell sans terminal), le conteneur s'arrête normalement. Ce n'est pas une panne : il faut lancer un processus qui tourne au premier plan.</p></details>
+  <details><summary>Pourquoi l'ordre des instructions du Dockerfile compte-t-il ?</summary><p>Le cache : une couche modifiée invalide toutes les suivantes. On copie d'abord les fichiers de dépendances, puis le code (laboratoire L8).</p></details>
+
+  <h4>La pratique (confirmé)</h4>
+  <details><summary>Comment réduire une image de 1,2 Go ?</summary><p>Build multi-stage (outils de build dans l'étage de build seulement), base slim ou distroless, <code>.dockerignore</code> en liste blanche, pas de cache de gestionnaire de paquets. Mesurer avec <code>docker history</code> où vont les octets (leçons 2, 4, 7).</p></details>
+  <details><summary>Comment passer un secret au build sans le laisser dans l'image ?</summary><p><code>RUN --mount=type=secret</code> de BuildKit : le fichier n'existe que pendant ce <code>RUN</code>. Jamais <code>ARG</code>, <code>ENV</code>, ni <code>COPY</code> puis <code>rm</code> (leçon 6).</p></details>
+  <details><summary>Pourquoi un UID numérique plutôt que <code>USER app</code> ?</summary><p>Kubernetes ne peut vérifier <code>runAsNonRoot</code> qu'avec un nombre : avec un nom, il refuse le pod (leçon 5, T2).</p></details>
+  <details><summary>Mon conteneur met 10 s à s'arrêter. Pourquoi ?</summary><p>Le PID 1 ignore <code>SIGTERM</code> : forme shell, ou programme sans gestionnaire de signal, que le noyau protège parce qu'il est PID 1. Mesuré : 10,3 s et code 137 (leçon 8.4).</p></details>
+  <details><summary><code>HEALTHCHECK</code> ou sondes Kubernetes ?</summary><p>Kubernetes ignore <code>HEALTHCHECK</code>. Il utilise <code>livenessProbe</code> (redémarrer si bloqué), <code>readinessProbe</code> (retirer du trafic) et <code>startupProbe</code> (démarrage lent) (laboratoire L6).</p></details>
+  <details><summary>Code 137 : comment savoir si c'est la mémoire ?</summary><p><code>docker inspect -f '{{.State.OOMKilled}}'</code>, ou <em>Reason: OOMKilled</em> dans <code>kubectl describe pod</code>. Sinon, c'est un arrêt trop lent (T3, laboratoire L9).</p></details>
+  <details><summary>Qu'apporte un réseau créé par l'utilisateur ?</summary><p>Un DNS intégré qui résout les noms de conteneurs, et une isolation des autres réseaux : le <code>bridge</code> par défaut n'a ni l'un ni l'autre (laboratoire L4).</p></details>
+  <details><summary>Comment construire pour <code>amd64</code> depuis un Mac M1 ?</summary><p><code>docker buildx build --platform linux/amd64</code>, ou plusieurs plateformes à la fois, publiées sous un seul tag (liste de manifestes). Sinon : <code>exec format error</code> au lancement (T4).</p></details>
+
+  <h4>La sécurité et l'architecture (senior)</h4>
+  <details><summary>Un conteneur est-il aussi isolé qu'une machine virtuelle ?</summary><p>Non : il partage le noyau de l'hôte. Son isolation vient des namespaces, des cgroups, des capabilities, de seccomp et d'AppArmor ou SELinux, et une faille du noyau les traverse tous (Dirty Pipe). Pour du code hostile : gVisor, Kata Containers, ou des machines séparées (leçon 10).</p></details>
+  <details><summary>Pourquoi ajouter quelqu'un au groupe <code>docker</code> est-il dangereux ?</summary><p>Le socket du moteur permet de lancer un conteneur privilégié qui monte <code>/</code> : c'est root sur l'hôte. La documentation de Docker le dit. Mêmes conséquences pour un conteneur qui monte <code>/var/run/docker.sock</code> (leçon 11, Graboid). Alternative : le mode sans root (<em>rootless</em>).</p></details>
+  <details><summary>Que se passe-t-il entre <code>docker run</code> et le processus ?</summary><p>Le client appelle <code>dockerd</code> par son API ; <code>dockerd</code> délègue à <code>containerd</code>, qui lance un <code>containerd-shim</code> par conteneur ; le shim appelle <code>runc</code>, qui crée namespaces et cgroups selon la spécification OCI, lance le processus, puis s'efface. Kubernetes parle directement à containerd (CRI) depuis la suppression de <em>dockershim</em> en 1.24.</p></details>
+  <details><summary>Le profil seccomp par défaut : à quoi sert-il, et Kubernetes l'applique-t-il ?</summary><p>Il bloque environ 44 appels système dangereux (<code>unshare</code>, <code>mount</code>, <code>keyctl</code>…). Docker l'applique ; Kubernetes non, sauf <code>seccompProfile: RuntimeDefault</code> ou l'option <code>SeccompDefault</code> du kubelet. C'est ce qui a exposé des pods à CVE-2022-0185 (leçon 10.4).</p></details>
+  <details><summary>Comment sécuriser la chaîne d'approvisionnement d'une image ?</summary><p>Bases épinglées par digest, build reproductible en CI, scan qui bloque (Trivy), SBOM, signature (cosign), tags immuables dans le registre, déploiement par digest (leçons 3 et 9, ADR-24).</p></details>
+  <details><summary>Le root du conteneur est-il le root de l'hôte ?</summary><p>Par défaut, oui : pas d'espace de noms utilisateur (mesuré : <code>uid_map</code> vaut <code>0 0 4294967295</code>). D'où le non-root obligatoire, et les options <code>userns-remap</code>, <em>rootless</em> ou <code>hostUsers: false</code> (leçon 10.2).</p></details>
+  <details><summary>Comment déboguer une image distroless, sans shell ?</summary><p><code>kubectl debug -it pod --image=busybox:1.37 --target=api</code> : un conteneur éphémère qui partage l'espace de processus de la cible. L'image de production reste sans outils (leçons 4.6 et 14).</p></details>
+  <details><summary>Une CVE critique sort sur l'image de base un vendredi. Que fais-tu ?</summary><p>Vérifier si elle touche ce qui tourne (paquet présent, code atteignable), chercher un correctif, reconstruire sur le nouveau digest par Pull Request, redéployer par digest. Sans correctif : exception écrite, datée et validée, et mesures compensatoires (T6).</p></details>
+
+  <h3>15.3 Trois mises en situation orales</h3>
+  <div class="cases">
+    <div class="case"><div class="ch"><b>« Écris le Dockerfile d'une API Python pour la production »</b><small>15 minutes au tableau</small></div>
+      <dl>
+        <dt>Ce qui est attendu</dt><dd>Deux étages ; base slim épinglée par digest ; dépendances verrouillées installées avant le code ; utilisateur numérique non root ; code en lecture seule ; <code>ENTRYPOINT</code> en forme exec ; <code>.dockerignore</code> en liste blanche ; aucun secret.</dd>
+        <dt class="fix">Pour aller plus loin</dt><dd>Parler du lancement : <code>--read-only</code>, <code>--cap-drop ALL</code>, <code>no-new-privileges</code>, limites, et ce que le scan doit bloquer. Le Dockerfile de l'API du projet est une réponse complète.</dd>
+      </dl></div>
+    <div class="case"><div class="ch"><b>« Un conteneur consomme 100 % du CPU en production »</b><small>Diagnostic à voix haute</small></div>
+      <dl>
+        <dt>Ce qui est attendu</dt><dd><code>docker stats</code> ou <code>kubectl top</code> pour confirmer ; une limite CPU existe-t-elle (<code>cpu.max</code>) ? ; depuis quand, après quel déploiement ? ; profiler depuis l'hôte (<code>top</code>, <code>py-spy</code>) plutôt que d'ajouter des outils dans l'image.</dd>
+        <dt class="fix">Ce qui fait la différence</dt><dd>Penser au freinage par le cgroup (leçon 10.3), et à une compromission : un mineur de cryptomonnaie se voit d'abord comme une charge CPU.</dd>
+      </dl></div>
+    <div class="case"><div class="ch"><b>« Un développeur veut <code>--privileged</code> pour que ça marche »</b><small>Question de posture</small></div>
+      <dl>
+        <dt>Ce qui est attendu</dt><dd>Refuser poliment, et trouver ce que l'application demande vraiment : un port bas (écouter sur 8000), une capability précise, un appel système, un volume. Accorder ce seul droit, documenté et relu.</dd>
+        <dt class="fix">Ce qui fait la différence</dt><dd>Expliquer ce que <code>--privileged</code> donne : toutes les capabilities, tous les périphériques, ni seccomp ni AppArmor. C'est root sur l'hôte.</dd>
+      </dl></div>
+  </div>
+
+  <h3>15.4 Les réponses qui font perdre des points</h3>
+  <table>
+    <thead><tr><th>Réponse entendue</th><th>Pourquoi elle inquiète</th><th>La bonne réponse</th></tr></thead>
+    <tbody>
+      <tr><td>« On déploie <code>latest</code>, c'est toujours à jour. »</td><td>Aucune reproductibilité, aucun retour arrière fiable.</td><td>Tag immuable et déploiement par digest (leçon 3).</td></tr>
+      <tr><td>« Je mets <code>--privileged</code>, ça règle le problème. »</td><td>Root sur l'hôte pour régler un détail.</td><td>Le droit précis qui manque, et lui seul (15.3).</td></tr>
+      <tr><td>« Un conteneur, c'est une petite VM. »</td><td>Le noyau partagé est le cœur du modèle de menace.</td><td>Un processus isolé par le noyau (leçon 10).</td></tr>
+      <tr><td>« Le groupe <code>docker</code>, c'est pour éviter <code>sudo</code>. »</td><td>C'est un <code>sudo</code> sans journal ni mot de passe.</td><td>Équivalent à root ; mode sans root si besoin.</td></tr>
+      <tr><td>« Je désactive SELinux, il bloque mon volume. »</td><td>Tout l'hôte perd sa protection.</td><td><code>ausearch -m AVC</code>, puis <code>:Z</code> (leçon 10.5).</td></tr>
+      <tr><td>« Le scanner bloque, j'ajoute <code>|| true</code>. »</td><td>Le contrôle ne protège plus rien.</td><td>Corriger, ou une exception écrite et datée (T6).</td></tr>
+    </tbody>
+  </table>
+  <div class="box retenir"><strong>À retenir</strong>
+    En entretien comme en astreinte : observer avant de toucher, une hypothèse à la fois, corriger la cause sans retirer de protection, et dire comment on empêche le retour de la panne. Refaire les neuf pannes du laboratoire en temps limité est le meilleur entraînement.</div>
 </section>
 
 <section id="checklist">
@@ -1375,7 +1658,7 @@ trivy image --scanners secret secureshop-api:abc123</code></pre></div>
 </section>
 
 <footer>
-  Cours Docker avancé · Version 1.3 · 15/12/2026 (leçons 8 et 10 développées : PID 1 et signaux ; namespaces, cgroups, seccomp, AppArmor, SELinux, avec mesures ; v1.2 : leçon 4 et mesures Trivy ; v1.1 : études de cas et dépannage) · Exemples tirés de <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code>, des <code>.dockerignore</code>,
+  Cours Docker avancé · Version 1.4 · 15/12/2026 (laboratoire de neuf pannes mesurées et leçon 15, préparation aux entretiens ; v1.3 : leçons 8 et 10 développées : PID 1 et signaux ; namespaces, cgroups, seccomp, AppArmor, SELinux, avec mesures ; v1.2 : leçon 4 et mesures Trivy ; v1.1 : études de cas et dépannage) · Exemples tirés de <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code>, des <code>.dockerignore</code>,
   de <code>tests/images/smoke.sh</code> et de <code>security/trivy-image.yaml</code> ; tailles mesurées sur les images locales du projet. Incidents : sources publiques citées dans chaque carte, vérifiées le 15/12/2026. Voir aussi le <a href="../plans/APP-006-plan.html">plan d'APP-006</a>.
 </footer>
 </main>
