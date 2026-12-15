@@ -38,6 +38,10 @@ OTHER_METHOD = "other"
 DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5)
 CACHE_ENTITIES = ("product_list", "product")
 CACHE_OPERATIONS = ("get", "set", "invalidate", "decode")
+# Events sent to the collector (APP-005). Same values as app.events.EventType, listed here
+# so that this module does not import app.events (which imports it).
+EVENT_TYPES = ("LoginSucceeded", "LoginFailed", "OrderCreated")
+EVENT_OUTCOMES = ("sent", "failed", "dropped")
 _DB_UP_HELP = "1 if this pod reached PostgreSQL at the last scrape, 0 otherwise."
 
 DatabasePing = Callable[[], bool]
@@ -121,6 +125,18 @@ class ApiMetrics:
             self.cache_misses.labels(entity)
         for operation in CACHE_OPERATIONS:
             self.cache_errors.labels(operation)
+        # Events for the collector (APP-005): a rising "failed" or "dropped" is a collector
+        # outage that the API otherwise survives silently.
+        self.events = Counter(
+            "api_events",
+            "Events for the collector, by outcome: sent, failed (collector down, slow or"
+            " refusing), dropped (queue full).",
+            ["type", "outcome"],
+            registry=self.registry,
+        )
+        for event_type in EVENT_TYPES:
+            for outcome in EVENT_OUTCOMES:
+                self.events.labels(event_type, outcome)
 
     def observe(self, method: str, route: str, status: int, seconds: float) -> None:
         method_label = method if method in KNOWN_METHODS else OTHER_METHOD

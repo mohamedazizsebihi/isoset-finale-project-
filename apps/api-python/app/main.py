@@ -16,6 +16,7 @@ from app import auth, catalog, health, orders
 from app.cache import ProductCache, connect
 from app.config import Settings, get_settings
 from app.db import get_engine
+from app.events import CollectorEventPublisher, LoggingEventPublisher
 from app.metrics import ApiMetrics, DatabasePing, metrics_middleware, ping_database
 
 logger = logging.getLogger(__name__)
@@ -86,6 +87,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.metrics,
             ttl_seconds=settings.cache_ttl_seconds,
         )
+    if settings.collector_url is not None:
+        app.state.events = CollectorEventPublisher(
+            str(settings.collector_url),
+            app.state.metrics,
+            timeout_seconds=settings.collector_timeout_seconds,
+            queue_size=settings.event_queue_size,
+        )
     server, thread = start_http_server(
         settings.metrics_port, addr=settings.metrics_host, registry=app.state.metrics.registry
     )
@@ -95,6 +103,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         app.state.ready = False
+        # Pending events leave first (2 s at most), while the metrics still count them.
+        app.state.events.close()
         app.state.cache.close()
         server.shutdown()
         server.server_close()
@@ -108,6 +118,8 @@ def create_app(*, db_ping: DatabasePing | None = None) -> FastAPI:
     app.state.metrics = ApiMetrics(db_ping or _ping_configured_database)
     # Disabled until the lifespan reads SECURESHOP_REDIS_URL (APP-008, decision D1).
     app.state.cache = ProductCache(None, app.state.metrics, ttl_seconds=1)
+    # Structured log only, until the lifespan reads SECURESHOP_COLLECTOR_URL (APP-005, D1).
+    app.state.events = LoggingEventPublisher()
     app.add_exception_handler(RequestValidationError, _validation_error)
     for error in DATABASE_UNAVAILABLE_ERRORS:
         app.add_exception_handler(error, _database_unavailable)

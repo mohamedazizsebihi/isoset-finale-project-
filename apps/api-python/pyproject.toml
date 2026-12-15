@@ -15,13 +15,14 @@ dependencies = [
     "email-validator==2.4.0",
     "prometheus-client==0.26.0",
     "redis==8.1.0",
+    # Client HTTP du collecteur (APP-005), déjà utilisé par les tests.
+    "httpx==0.29.0",
 ]
 
 [dependency-groups]
 dev = [
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
-    "httpx==0.29.0",
     "testcontainers==4.15.0",
     "ruff==0.17.7",
     "bandit==1.9.4",
