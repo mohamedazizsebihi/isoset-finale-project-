@@ -107,6 +107,30 @@
   .ring.k{border-color:var(--bad)} .ring.n{border-color:var(--warn)} .ring.s{border-color:var(--accent)} .ring.c{border-color:var(--ok)}
   .core{border-radius:8px;padding:8px;text-align:center;background:var(--ok-soft);font-weight:600;font-size:.9rem}
 
+  .cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px;margin:14px 0}
+  .case{border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;background:var(--bg)}
+  .case .ch{padding:9px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+  .case .ch b{display:block;font-size:1rem}
+  .case .ch small{color:var(--muted);font-size:.8rem}
+  .case dl{margin:0;padding:10px 14px;font-size:.88rem;flex:1}
+  .case dt{font-weight:600;margin-top:6px;font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .case dt:first-child{margin-top:0}
+  .case dd{margin:2px 0 0}
+  .case dt.fix{color:var(--ok)} .case dt.us{color:var(--accent)}
+  .case .src{padding:7px 14px;font-size:.78rem;border-top:1px solid var(--line);color:var(--muted)}
+  .case .src a{color:var(--accent)}
+  .ts{border:1px solid var(--line);border-radius:12px;margin:14px 0;overflow:hidden}
+  .ts > .th{padding:9px 14px;background:var(--warn-soft);border-bottom:2px solid var(--warn);font-weight:600}
+  .ts > .th code{font-weight:400}
+  .ts .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ts .cell.diag{grid-column:1/-1}
+  .ts .cell{padding:10px 14px;border-top:1px solid var(--line);font-size:.88rem}
+  .ts .cell h5{margin:0 0 4px;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .ts .cell.fix h5{color:var(--ok)} .ts .cell.no h5{color:var(--bad)}
+  .ts .cell pre{border-radius:8px;border:1px solid var(--line)}
+  .ts .cell p{margin:0}
+  .codes{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
+  .codes .node{min-width:0}
   details{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0;background:var(--card)}
   summary{cursor:pointer;font-weight:600}
   details p{margin:8px 0 2px}
@@ -119,6 +143,7 @@
     nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
     .stages{grid-template-columns:1fr}
     .bars{grid-template-columns:130px 1fr 64px}
+    .ts .grid{grid-template-columns:1fr}
   }
   @media print{ nav{display:none} .layout{display:block} .diagram,.ex{break-inside:avoid} }
 </style>
@@ -146,6 +171,9 @@
   <a href="#isolation">10. Ce qui isole un conteneur</a>
   <a href="#runtime">11. Les options d'exécution</a>
   <a href="#k8s">12. La même chose dans Kubernetes</a>
+  <div class="grp">Le terrain</div>
+  <a href="#incidents">13. Incidents réels</a>
+  <a href="#troubleshooting">14. Dépannage</a>
   <div class="grp">Pour finir</div>
   <a href="#checklist">Check-list</a>
   <a href="#quiz">Teste-toi</a>
@@ -158,7 +186,7 @@
     Les exemples viennent du dépôt : <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code> et <code>tests/images/smoke.sh</code> (APP-006). Les contre-exemples sont fictifs.</p>
   <div class="badges">
     <span class="badge">BuildKit</span><span class="badge">multi-stage</span><span class="badge">distroless</span>
-    <span class="badge">digest</span><span class="badge">non-root</span><span class="badge">Trivy · Hadolint</span><span class="badge">capabilities · seccomp</span>
+    <span class="badge">digest</span><span class="badge">non-root</span><span class="badge">Trivy · Hadolint</span><span class="badge">capabilities · seccomp</span><span class="badge">incidents réels</span><span class="badge">dépannage</span>
   </div>
 </header>
 
@@ -485,7 +513,7 @@ exit-code: 1</code></pre>
       <div class="ft">Qui contrôle le socket Docker lance un conteneur privilégié et prend l'hôte. <code>-p 8000:8000</code> écoute sur 0.0.0.0, et les règles iptables de Docker passent devant le pare-feu de l'hôte (ufw).</div></div>
   </div>
   <div class="box retenir"><strong>À retenir</strong>
-    Écouter sur un port supérieur à 1024 (8000, 8081, 9000) évite d'avoir besoin de la capability <code>NET_BIND_SERVICE</code> : <code>--cap-drop ALL</code> passe sans exception.</div>
+    Écouter sur un port supérieur à 1024 (8000, 8081, 9000) évite d'avoir besoin de la capability <code>NET_BIND_SERVICE</code> : <code>--cap-drop ALL</code> passe sans exception, avec Docker comme dans Kubernetes (scénario T5).</div>
 </section>
 
 <section id="k8s">
@@ -532,6 +560,222 @@ volumes:
   </div>
 </section>
 
+<section id="incidents">
+  <h2>13. Études de cas : incidents réels</h2>
+  <p class="lead">Sept incidents publics, documentés par les éditeurs ou par la base NVD. Pour chacun : ce qui s'est passé, la cause racine, la leçon de ce cours qui l'aurait évité ou limité, et l'état de SecureShop.</p>
+
+  <div class="diagram">
+    <div class="flow">
+      <div class="node bad"><b>Image Docker</b><small>une clé restée dans<br>le processus de build</small></div>
+      <div class="arrow">clé extraite</div>
+      <div class="node bad"><b>Script Bash Uploader</b><small>modifié en silence<br>(dès le 31/01/2021)</small></div>
+      <div class="arrow">exécuté par</div>
+      <div class="node warn"><b>CI des clients</b><small>des milliers de pipelines<br>téléchargent le script</small></div>
+      <div class="arrow">envoie</div>
+      <div class="node bad"><b>Variables d'environnement</b><small>jetons, clés cloud<br>vers l'attaquant</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 8 — Chaîne d'attaque de Codecov (2021) : un secret mal géré dans une image devient une attaque sur la chaîne d'approvisionnement de milliers d'autres entreprises.</p>
+
+  <div class="cases">
+    <div class="case">
+      <div class="ch"><b>Codecov — 2021</b><small>Chaîne d'approvisionnement · secret dans une image</small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>À partir du 31 janvier 2021, un tiers modifie le script <em>Bash Uploader</em> de Codecov, exécuté dans la CI des clients : les variables d'environnement de ces CI (jetons, clés) partent vers l'attaquant. Découvert en avril 2021.</dd>
+        <dt>Cause racine</dt><dd>Selon Codecov, une erreur dans le <strong>processus de création de son image Docker</strong> a permis d'en extraire la clé qui donnait le droit de modifier le script.</dd>
+        <dt class="fix">Ce qui l'aurait évité</dt><dd>Leçon 6 : aucun secret dans une couche. Côté clients : vérifier l'empreinte d'un script avant de l'exécuter, et ne donner à la CI que des identifiants courts.</dd>
+        <dt class="us">Dans SecureShop</dt><dd>Aucun secret dans les images ; CI sans clé longue durée (OIDC, rôle <code>ci-publish</code>) ; actions épinglées par SHA.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://about.codecov.io/security-update/">Codecov, Security Update</a></div>
+    </div>
+
+    <div class="case">
+      <div class="ch"><b>Graboid — 2019</b><small>API Docker exposée · image malveillante</small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>Premier ver de minage de cryptomonnaie qui se propage par des conteneurs : plus de 2 000 hôtes Docker infectés. Il télécharge son image malveillante sur Docker Hub, puis cherche d'autres hôtes.</dd>
+        <dt>Cause racine</dt><dd>Le moteur Docker (Community Edition) écoutait sur le réseau <strong>sans authentification</strong> : qui joint l'API lance n'importe quel conteneur, donc devient root sur l'hôte.</dd>
+        <dt class="fix">Ce qui l'aurait évité</dt><dd>Leçon 11 : le socket Docker vaut root ; ne jamais l'exposer sur le réseau (port 2375). Leçon 3 : n'utiliser que des images connues, épinglées par digest.</dd>
+        <dt class="us">Dans SecureShop</dt><dd>Pas de moteur Docker sur les nœuds (k3s utilise containerd) ; API du cluster jamais exposée (ADR-23) ; images uniquement depuis ECR privé.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://unit42.paloaltonetworks.com/graboid-first-ever-cryptojacking-worm-found-in-images-on-docker-hub/">Palo Alto Networks Unit 42</a></div>
+    </div>
+
+    <div class="case">
+      <div class="ch"><b>runc, CVE-2019-5736 — 2019</b><small>Évasion de conteneur</small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>Faille de <code>runc</code>, le programme qui démarre les conteneurs de Docker, containerd et Kubernetes : un conteneur malveillant peut <strong>écraser le binaire runc de l'hôte</strong> et obtenir root sur l'hôte.</dd>
+        <dt>Cause racine</dt><dd>Exploitable par un processus <strong>root dans le conteneur</strong> (image malveillante, ou conteneur déjà compromis).</dd>
+        <dt class="fix">Ce qui l'aurait limité</dt><dd>Leçon 5 : un utilisateur non root dans l'image bloque cette attaque. Leçon 10 : SELinux ou AppArmor. Et mettre à jour le moteur.</dd>
+        <dt class="us">Dans SecureShop</dt><dd>UID 10001 et 65532, <code>runAsNonRoot</code>, <code>allowPrivilegeEscalation: false</code> (K8S-001).</dd>
+      </dl>
+      <div class="src">Source : <a href="https://nvd.nist.gov/vuln/detail/CVE-2019-5736">NVD, CVE-2019-5736</a></div>
+    </div>
+
+    <div class="case">
+      <div class="ch"><b>Leaky Vessels, CVE-2024-21626 — 2024</b><small>Évasion par <code>WORKDIR</code></small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>Publiée le 31 janvier 2024 : une fuite de descripteur de fichier dans runc 1.1.11 et avant permet, avec un <code>WORKDIR</code> piégé, d'accéder au système de fichiers de l'hôte, en lançant une image malveillante <strong>ou en la construisant</strong>.</dd>
+        <dt>Cause racine</dt><dd>Un Dockerfile ou une image venant d'une source non fiable, exécuté sur un moteur non corrigé.</dd>
+        <dt class="fix">Ce qui l'aurait évité</dt><dd>runc 1.1.12 ; ne construire que des Dockerfiles relus ; bases épinglées (leçon 3). Construire dans des runners jetables limite les dégâts.</dd>
+        <dt class="us">Dans SecureShop</dt><dd>Builds dans des runners GitHub éphémères ; Dockerfiles relus en Pull Request ; k3s et containerd à tenir à jour (version épinglée, <code>docs/versions.md</code>).</dd>
+      </dl>
+      <div class="src">Sources : <a href="https://github.com/opencontainers/runc/security/advisories/GHSA-xr7r-f8xq-vfvv">avis de sécurité runc</a> · <a href="https://snyk.io/blog/leaky-vessels-docker-runc-container-breakout-vulnerabilities/">Snyk</a></div>
+    </div>
+
+    <div class="case">
+      <div class="ch"><b>xz utils, CVE-2024-3094 — 2024</b><small>Porte dérobée dans une bibliothèque de base</small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>Le 29 mars 2024, Andres Freund découvre une porte dérobée dans les archives publiées de xz 5.6.0 et 5.6.1 (liblzma), qui vise sshd via systemd. Elle avait atteint des distributions en développement (Debian unstable, Fedora Rawhide…).</dd>
+        <dt>Cause racine</dt><dd>Un contributeur malveillant, devenu mainteneur en environ deux ans ; le code piégé n'était que dans les archives, pas dans le dépôt Git.</dd>
+        <dt class="fix">Ce qui l'aurait limité</dt><dd>Leçons 3 et 4 : base <strong>stable</strong> épinglée par digest (pas de mise à jour subie) et minimale (moins de bibliothèques). Leçon 9 : un SBOM dit en une commande quelles images contiennent liblzma 5.6.x.</dd>
+        <dt class="us">Dans SecureShop</dt><dd>Bases Debian stable (trixie) épinglées ; le collector, distroless <code>static</code>, n'a pas de liblzma du tout.</dd>
+      </dl>
+      <div class="src">Sources : <a href="https://www.openwall.com/lists/oss-security/2024/03/29/4">oss-security, 29/03/2024</a> · <a href="https://nvd.nist.gov/vuln/detail/CVE-2024-3094">NVD</a></div>
+    </div>
+
+    <div class="case">
+      <div class="ch"><b>Log4Shell, CVE-2021-44228 — 2021</b><small>« Où est cette bibliothèque ? »</small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>Exécution de code à distance dans Log4j 2, bibliothèque Java présente dans d'innombrables produits. Pendant des jours, beaucoup d'équipes ne savent pas <strong>quelles images</strong> la contiennent, souvent en dépendance de dépendance.</dd>
+        <dt>Cause racine du retard</dt><dd>Pas d'inventaire des composants des images ; des images construites sans base connue, jamais rescannées.</dd>
+        <dt class="fix">Ce qui l'aurait évité</dt><dd>Leçon 9 : SBOM par image et scan continu du registre (pas seulement au build) ; leçon 3 : images reconstruites régulièrement sur une base épinglée et mise à jour.</dd>
+        <dt class="us">Dans SecureShop</dt><dd>Trivy à chaque build ; scan à l'envoi sur ECR (ADR-24). Piste : SBOM CycloneDX publié avec chaque image.</dd>
+      </dl>
+      <div class="src">Source : <a href="https://nvd.nist.gov/vuln/detail/CVE-2021-44228">NVD, CVE-2021-44228</a></div>
+    </div>
+
+    <div class="case">
+      <div class="ch"><b>Capital One — 2019</b><small>Métadonnées de l'instance atteintes par une SSRF</small></div>
+      <dl>
+        <dt>Ce qui s'est passé</dt><dd>Un pare-feu applicatif mal configuré sur EC2 permet une SSRF : l'attaquant fait interroger le service de métadonnées de l'instance (IMDSv1), récupère les identifiants temporaires du rôle IAM et lit des buckets S3 : les données d'environ 100 millions de clients.</dd>
+        <dt>Cause racine</dt><dd>Un rôle trop large, et un service de métadonnées joignable par simple requête HTTP depuis l'application.</dd>
+        <dt class="fix">Ce qui l'aurait évité</dt><dd>IMDSv2 (jeton obligatoire) avec une <strong>limite de sauts à 1</strong> : la réponse ne traverse pas le pont réseau d'un conteneur. Rôles au moindre privilège.</dd>
+        <dt class="us">Dans SecureShop</dt><dd>IMDSv2 et limite de sauts à 1 sur toutes les instances (AGENTS.md, point 10) ; permission boundary <code>secureshop-guardrails</code>.</dd>
+      </dl>
+      <div class="src">Source de la parade : <a href="https://aws.amazon.com/blogs/security/defense-in-depth-open-firewalls-reverse-proxies-ssrf-vulnerabilities-ec2-instance-metadata-service/">AWS Security Blog, IMDSv2</a></div>
+    </div>
+  </div>
+
+  <table>
+    <thead><tr><th>Incident</th><th>Leçons qui l'auraient évité ou limité</th></tr></thead>
+    <tbody>
+      <tr><td>Codecov</td><td>6 (secrets) · 9 (vérifier ce qu'on exécute)</td></tr>
+      <tr><td>Graboid</td><td>11 (socket Docker) · 3 (images connues)</td></tr>
+      <tr><td>runc 2019</td><td>5 (non root) · 10 (LSM)</td></tr>
+      <tr><td>Leaky Vessels</td><td>3 (bases épinglées) · 9 (Dockerfiles relus) · moteur à jour</td></tr>
+      <tr><td>xz utils</td><td>3 (épinglage) · 4 (base minimale) · 9 (SBOM)</td></tr>
+      <tr><td>Log4Shell</td><td>9 (SBOM, scan continu)</td></tr>
+      <tr><td>Capital One</td><td>11 et 12 (moindre privilège) · IMDSv2</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="troubleshooting">
+  <h2>14. Scénarios de dépannage</h2>
+  <p class="lead">Huit pannes typiques quand on durcit des images et des conteneurs. Chacune : le symptôme, le diagnostic, la cause, la bonne correction, et le mauvais réflexe, celui qui « répare » en retirant une protection.</p>
+
+  <h3>Lire le code de sortie</h3>
+  <div class="diagram">
+    <div class="codes">
+      <div class="node ok"><b>0</b><small>fin normale</small></div>
+      <div class="node"><b>1</b><small>erreur de l'application :<br>lire les journaux</small></div>
+      <div class="node warn"><b>126</b><small>commande trouvée mais<br>non exécutable (droits)</small></div>
+      <div class="node warn"><b>127</b><small>commande introuvable<br>(chemin, image vide)</small></div>
+      <div class="node bad"><b>137</b><small>128 + 9 = SIGKILL :<br>OOMKilled, ou délai d'arrêt dépassé</small></div>
+      <div class="node bad"><b>139</b><small>128 + 11 = SIGSEGV :<br>plantage mémoire</small></div>
+      <div class="node"><b>143</b><small>128 + 15 = SIGTERM :<br>arrêt demandé, bien reçu</small></div>
+    </div>
+  </div>
+  <p class="caption">Figure 9 — Au-delà de 128, le code est 128 + le numéro du signal qui a tué le processus. <code>kubectl describe pod</code> donne le code et la raison (<em>Last State</em>).</p>
+
+  <h3>Boîte à outils</h3>
+  <table>
+    <thead><tr><th>Question</th><th>Docker</th><th>Kubernetes</th></tr></thead>
+    <tbody>
+      <tr><td>Pourquoi s'est-il arrêté ?</td><td><code>docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' c</code></td><td><code>kubectl describe pod p</code> (<em>Last State</em>, <em>Events</em>)</td></tr>
+      <tr><td>Qu'a-t-il écrit avant de mourir ?</td><td><code>docker logs c</code></td><td><code>kubectl logs p --previous</code></td></tr>
+      <tr><td>Que contient l'image ?</td><td><code>docker history --no-trunc i</code>, <code>docker image inspect i</code></td><td><code>kubectl get pod p -o jsonpath='{..imageID}'</code></td></tr>
+      <tr><td>Quel UID, quel processus ?</td><td><code>docker top c -o pid,uid,cmd</code></td><td><code>kubectl exec</code>, sinon conteneur de débogage</td></tr>
+      <tr><td>Image sans shell (distroless)</td><td><code>docker run --rm --entrypoint …</code> d'une image d'outils</td><td><code>kubectl debug -it p --image=busybox:1.37 --target=api</code></td></tr>
+    </tbody>
+  </table>
+
+  <div class="ts"><div class="th">T1 — <code>CrashLoopBackOff</code> : « Read-only file system » au démarrage</div><div class="grid">
+    <div class="cell diag"><h5>Diagnostic</h5><pre><code>kubectl logs api-7d9 --previous
+OSError: [Errno 30] Read-only file system: '/tmp/tmpk3x9'</code></pre></div>
+    <div class="cell"><h5>Cause</h5><p>Avec <code>readOnlyRootFilesystem: true</code>, une bibliothèque veut écrire un fichier temporaire dans <code>/tmp</code>.</p></div>
+    <div class="cell fix"><h5>Correction</h5><p>Monter un volume <code>emptyDir</code> (avec <code>sizeLimit</code>) sur <code>/tmp</code> seulement. Le reste du disque reste en lecture seule. L'API compile son bytecode au build pour ne rien écrire au démarrage.</p></div>
+    <div class="cell no"><h5>Mauvais réflexe</h5><p>Retirer <code>readOnlyRootFilesystem</code> : le conteneur redevient modifiable par un attaquant.</p></div>
+  </div></div>
+
+  <div class="ts"><div class="th">T2 — <code>CreateContainerConfigError</code> : « image has non-numeric user »</div><div class="grid">
+    <div class="cell diag"><h5>Diagnostic</h5><pre><code>kubectl describe pod collector-5f…
+Error: container has runAsNonRoot and image has
+non-numeric user (app), cannot verify user is non-root</code></pre></div>
+    <div class="cell"><h5>Cause</h5><p>Le Dockerfile dit <code>USER app</code> : un nom, que le kubelet ne peut pas traduire en UID.</p></div>
+    <div class="cell fix"><h5>Correction</h5><p><code>USER 10001:10001</code> dans le Dockerfile, ou <code>runAsUser: 10001</code> dans le pod (leçon 5).</p></div>
+    <div class="cell no"><h5>Mauvais réflexe</h5><p>Mettre <code>runAsNonRoot: false</code> : le pod démarre, peut-être en root.</p></div>
+  </div></div>
+
+  <div class="ts"><div class="th">T3 — Code de sortie 137 : mémoire ou arrêt ?</div><div class="grid">
+    <div class="cell diag"><h5>Diagnostic</h5><pre><code>kubectl describe pod api-7d9
+  Last State: Terminated
+    Reason:   OOMKilled      # cas A
+    Reason:   Error          # cas B, après un déploiement
+    Exit Code: 137</code></pre></div>
+    <div class="cell"><h5>Cause</h5><p><strong>A</strong> : le conteneur dépasse <code>limits.memory</code>, le noyau le tue. <strong>B</strong> : il ne s'est pas arrêté après <code>SIGTERM</code> ; au bout de <code>terminationGracePeriodSeconds</code>, <code>SIGKILL</code>.</p></div>
+    <div class="cell fix"><h5>Correction</h5><p><strong>A</strong> : mesurer (<code>kubectl top pod</code>, métriques), chercher la fuite, puis ajuster la limite. <strong>B</strong> : forme exec de <code>ENTRYPOINT</code> (leçon 8) et gestion de <code>SIGTERM</code> dans l'application.</p></div>
+    <div class="cell no"><h5>Mauvais réflexe</h5><p>Supprimer la limite de mémoire : un seul pod peut alors affamer tout le nœud.</p></div>
+  </div></div>
+
+  <div class="ts"><div class="th">T4 — <code>exec /collector: no such file or directory</code>, alors que le fichier existe</div><div class="grid">
+    <div class="cell diag"><h5>Diagnostic</h5><pre><code># dans l'étage de build (docker build --target build)
+ldd /out/collector
+  libc.so.6 =&gt; /lib/x86_64-linux-gnu/libc.so.6   # lié : problème
+  not a dynamic executable                       # statique : bon
+docker image inspect -f '{{.Architecture}}' secureshop-collector:local</code></pre></div>
+    <div class="cell"><h5>Cause</h5><p>Le binaire est lié dynamiquement (CGO activé) : il cherche la libc et son chargeur, absents de <code>distroless/static</code>. Variante : <code>exec format error</code>, image construite pour <code>arm64</code> (Mac M1) et lancée sur <code>amd64</code>.</p></div>
+    <div class="cell fix"><h5>Correction</h5><p><code>CGO_ENABLED=0</code> (binaire statique), ou une base <code>distroless/cc</code>. Pour l'architecture : <code>docker build --platform linux/amd64</code>.</p></div>
+    <div class="cell no"><h5>Mauvais réflexe</h5><p>Revenir à une image Debian complète « parce que ça marche » : 50 fois plus de paquets pour un seul fichier manquant.</p></div>
+  </div></div>
+
+  <div class="ts"><div class="th">T5 — « Permission denied » en écoutant sur le port 80</div><div class="grid">
+    <div class="cell diag"><h5>Diagnostic</h5><pre><code>kubectl logs api-7d9
+[Errno 13] error while attempting to bind on
+address ('0.0.0.0', 80): permission denied</code></pre></div>
+    <div class="cell"><h5>Cause</h5><p>Un port inférieur à 1024 demande la capability <code>NET_BIND_SERVICE</code>, retirée par <code>drop: ["ALL"]</code>. Piège : Docker 20.10 et plus abaisse ce seuil dans ses conteneurs, donc <code>docker run</code> ne montre pas la panne ; Kubernetes, si.</p></div>
+    <div class="cell fix"><h5>Correction</h5><p>Écouter sur 8000 ; le Service Kubernetes publie <code>port: 80</code> vers <code>targetPort: 8000</code>.</p></div>
+    <div class="cell no"><h5>Mauvais réflexe</h5><p>Repasser en root, ou rendre <code>NET_BIND_SERVICE</code> « juste pour ça ».</p></div>
+  </div></div>
+
+  <div class="ts"><div class="th">T6 — La CI devient rouge sans changement de code : CVE critique dans la base</div><div class="grid">
+    <div class="cell diag"><h5>Diagnostic</h5><pre><code>trivy image --severity CRITICAL secureshop-api:local
+libssl3  CVE-20XX-XXXXX  CRITICAL  installed 3.x.a  fixed 3.x.b</code></pre></div>
+    <div class="cell"><h5>Cause</h5><p>Une CVE vient d'être publiée pour un paquet de la base. Le code n'a pas changé, mais le monde, si.</p></div>
+    <div class="cell fix"><h5>Correction</h5><p>Si un correctif existe : nouveau digest de la base, par Pull Request. Sinon : exception <strong>écrite</strong>, justifiée et datée (fichier d'exceptions relu, avec une date de fin), validée par le RSSI.</p></div>
+    <div class="cell no"><h5>Mauvais réflexe</h5><p><code>|| true</code> sur Trivy, ou baisser le seuil : le contrôle ne protège plus rien (leçon 9).</p></div>
+  </div></div>
+
+  <div class="ts"><div class="th">T7 — <code>ImagePullBackOff</code> depuis ECR, ou envoi refusé</div><div class="grid">
+    <div class="cell diag"><h5>Diagnostic</h5><pre><code>kubectl describe pod api-7d9     # Events
+Failed to pull image ".../secureshop-api@sha256:...":
+  ... 403 Forbidden            # cas A
+  ... not found                # cas B
+docker push ...:abc123  # cas C : tag already exists (immuable)</code></pre></div>
+    <div class="cell"><h5>Cause</h5><p><strong>A</strong> : le rôle des nœuds n'a pas les droits de lecture ECR, ou le fournisseur d'identifiants n'est pas configuré. <strong>B</strong> : ce digest n'a jamais été poussé (envoi seulement sur <code>main</code>). <strong>C</strong> : un tag existant ne peut pas être réécrit.</p></div>
+    <div class="cell fix"><h5>Correction</h5><p><strong>A</strong> : politique du rôle des nœuds (TF, ADR-24). <strong>B</strong> : déployer le digest publié par la CI. <strong>C</strong> : c'est voulu ; un nouveau commit donne un nouveau tag.</p></div>
+    <div class="cell no"><h5>Mauvais réflexe</h5><p>Rendre les tags modifiables, ou donner <code>ecr:*</code> aux nœuds.</p></div>
+  </div></div>
+
+  <div class="ts"><div class="th">T8 — Un secret est découvert dans une image déjà publiée</div><div class="grid">
+    <div class="cell diag"><h5>Diagnostic</h5><pre><code>docker history --no-trunc secureshop-api:abc123 | grep -i token
+trivy image --scanners secret secureshop-api:abc123</code></pre></div>
+    <div class="cell"><h5>Cause</h5><p>Un <code>ARG</code>, un <code>ENV</code> ou un fichier copié puis supprimé (leçon 6).</p></div>
+    <div class="cell fix"><h5>Correction, dans cet ordre</h5><p>1. <strong>Révoquer et remplacer</strong> le secret, tout de suite. 2. Mesurer l'exposition : quelles images, qui les a téléchargées (CloudTrail). 3. Reconstruire sans le secret (<code>--mount=type=secret</code>). 4. Supprimer les images touchées. 5. Rédiger le retour d'expérience.</p></div>
+    <div class="cell no"><h5>Mauvais réflexe</h5><p>Reconstruire et pousser un nouveau tag sans révoquer : l'ancienne image et ses couches restent dans le registre et dans les caches.</p></div>
+  </div></div>
+</section>
+
 <section id="checklist">
   <h2>Check-list</h2>
   <table>
@@ -562,12 +806,14 @@ volumes:
   <details><summary>4. Mon conteneur met toujours 10 s à s'arrêter. Pourquoi ?</summary>
     <p>Forme shell du <code>CMD</code> : le PID 1 est <code>sh</code>, qui ne transmet pas <code>SIGTERM</code>. Docker attend 10 s puis envoie <code>SIGKILL</code>. Passer en forme exec.</p></details>
   <details><summary>5. Un outil de supervision demande <code>-v /var/run/docker.sock:/var/run/docker.sock</code>. Quel risque ?</summary>
-    <p>Ce socket pilote le moteur Docker, qui tourne en root : le conteneur peut lancer un conteneur privilégié qui monte <code>/</code>. C'est l'équivalent de root sur l'hôte.</p></details>
+    <p>Ce socket pilote le moteur Docker, qui tourne en root : le conteneur peut lancer un conteneur privilégié qui monte <code>/</code>. C'est l'équivalent de root sur l'hôte. C'est ce que Graboid exploitait sur le réseau (étude de cas).</p></details>
+  <details><summary>6. Un pod redémarre avec le code 137 juste après chaque déploiement, sans <code>OOMKilled</code>. Première piste ?</summary>
+    <p>Il ne s'arrête pas sur <code>SIGTERM</code> et il est tué à la fin du délai de grâce : vérifier la forme exec de <code>ENTRYPOINT</code> et la gestion du signal (T3, leçon 8).</p></details>
 </section>
 
 <footer>
-  Cours Docker avancé · Version 1.0 · 15/12/2026 · Exemples tirés de <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code>, des <code>.dockerignore</code>,
-  de <code>tests/images/smoke.sh</code> et de <code>security/trivy-image.yaml</code> ; tailles mesurées sur les images locales du projet. Voir aussi le <a href="../plans/APP-006-plan.html">plan d'APP-006</a>.
+  Cours Docker avancé · Version 1.1 · 15/12/2026 (ajout des études de cas et du dépannage) · Exemples tirés de <code>apps/api-python/Dockerfile</code>, <code>apps/collector-go/Dockerfile</code>, des <code>.dockerignore</code>,
+  de <code>tests/images/smoke.sh</code> et de <code>security/trivy-image.yaml</code> ; tailles mesurées sur les images locales du projet. Incidents : sources publiques citées dans chaque carte, vérifiées le 15/12/2026. Voir aussi le <a href="../plans/APP-006-plan.html">plan d'APP-006</a>.
 </footer>
 </main>
 </div>
